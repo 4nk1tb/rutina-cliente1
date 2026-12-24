@@ -334,7 +334,7 @@ function cardLook(exercise, mode, session, number) {
 const restSeconds = exercise => Math.round((exercise.timer || 1.5) * 60);
 function goals(exercise, live) {
   const effort = effortText(exercise.rir), short = effort.replace(/ repetici(ón|ones)/, '');
-  return `<ul class="exercise-goal">${live && exercise.reps ? `<li>${esc(repsText(exercise.reps))}</li>` : ''}${effort ? `<li><button data-action="glossary" aria-label="${esc(sentence(effort))}. ¿Qué significa?">${esc(sentence(live ? short : effort))} ${icon('help')}</button></li>` : ''}${live ? '' : `<li>Descanso ${restText(restSeconds(exercise))}</li>`}</ul>`;
+  return `<ul class="exercise-goal">${live && exercise.reps ? `<li>${esc(repsText(exercise.reps))}</li>` : ''}${effort ? `<li><button data-action="glossary" aria-label="${esc(sentence(live ? short : effort))}. ¿Qué significa?">${esc(sentence(live ? short : effort))} ${icon('help')}</button></li>` : ''}${live ? '' : `<li>Descanso ${restText(restSeconds(exercise))}</li>`}</ul>`;
 }
 const noteHTML = exercise => exercise.note ? `<p class="exercise-note">${icon('note')}<span>${esc(exercise.note)}</span></p>` : '';
 function planBody(exercise, mode, session) {
