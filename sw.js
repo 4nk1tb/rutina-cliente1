@@ -1,7 +1,7 @@
-const CACHE_NAME = 'repite-v3.0.0';
+const CACHE_NAME = 'repite-v3.1.0';
 const ASSETS = [
   './', './index.html', './app.css', './motion.css', './onboarding.css',
-  './app.js', './ui.js', './plan.js', './data.js', './dock.js', './chart.js', './motion.js', './alarm.js', './push.js', './share.js', './onboarding.js', './onboarding-state.js', './default-routine.js', './routine-templates.js',
+  './app.js', './ui.js', './plan.js', './data.js', './exercises.js', './dock.js', './chart.js', './motion.js', './alarm.js', './push.js', './share.js', './onboarding.js', './onboarding-state.js', './default-routine.js', './routine-templates.js',
   './fonts/plus-jakarta-sans-latin.woff2', './fonts/playfair-display-latin-italic.woff2',
   './manifest.webmanifest', './favicon.svg', './repite-icon-180.png', './repite-icon-192.png', './repite-icon-512.png', './repite-icon-maskable-512.png',
 ];

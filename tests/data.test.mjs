@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { STORAGE_KEY, MUSCLE_GROUPS, localDate, loadState, saveState, clearHistory, normalizeRoutine, estimateRM, setVolume, createDraftSets, markSetEdited, suggestNextSet, compareExerciseProgress, compareSoFar, getPreviousExercise, summarizeSession, marksBefore, getExerciseHistory, createExport, importData } from '../data.js';
+import { STORAGE_KEY, LIVE_KEY, MUSCLE_GROUPS, localDate, loadState, saveState, saveSession, savedElsewhere, pendingBackup, clearHistory, normalizeRoutine, estimateRM, setVolume, createDraftSets, markSetEdited, suggestNextSet, compareExerciseProgress, compareSoFar, getPreviousExercise, summarizeSession, marksBefore, getExerciseHistory, createExport, importData } from '../data.js';
 
 const routine = { days: [{ title: 'Empuje', exercises: [{ id: 'banca', name: 'Press banca', sets: 3, reps: '6-8', timer: 2 }] }] };
 const fresh = () => loadState(routine, memory()).state;
@@ -19,7 +19,7 @@ test('migrates old loads and routine without deleting original keys or inventing
   const storage = memory({ 'rutina-fuerza-elegante-v7-final': old, customRoutineData: custom });
   const { state, warnings } = loadState(routine, storage);
   assert.equal(state.routine.name, 'Personal');
-  assert.equal(state.week, 3);
+  assert.equal('week' in state, false, 'the week of the old plan is no longer kept');
   assert.equal(state.notes, 'Mantener técnica');
   assert.deepEqual(state.legacyProgress, [{ exerciseId: '0:banca', name: 'Press banca', date: '2026-10-02', weight: 0, reps: null }]);
   assert.ok(warnings.some(warning => warning.includes('no pudo recuperarse')));
@@ -216,7 +216,6 @@ test('old raw progress exports merge idempotently without fabricated sessions or
   assert.equal(imported.state.legacyProgress[0].reps, null);
   assert.equal(imported.state.legacyProgress[0].date, '2026-09-30');
   assert.equal(imported.state.notes, 'Entrenar tranquilo');
-  assert.equal(imported.state.week, 4);
   assert.deepEqual(importData(imported.state, payload).state, imported.state);
   assert.equal(JSON.stringify(payload), before);
   payload.progress['0:banca'][0].date = '31/09/2026';
@@ -295,31 +294,26 @@ test('first open selects current weekday, clamped to the routine, and migration 
   assert.equal(loadState(sevenDays, custom).state.selectedDay, Math.min(weekday, 1));
 });
 
-test('backup merge restores week and selected day only when the destination is empty', () => {
+test('backup merge restores the selected day only when the destination is empty, and a file with the old week still opens', () => {
   const plan = { days: Array.from({ length: 7 }, (_, index) => ({ title: `Día ${index}`, exercises: [] })) };
   const source = loadState(plan, memory()).state;
-  source.week = 4;
   source.selectedDay = 2;
   source.sessions = [session('source')];
   const backup = createExport(source, 'backup');
+  backup.data.week = 4;
   const empty = loadState(plan, memory()).state;
   empty.selectedDay = 0;
   const restored = importData(empty, backup).state;
-  assert.equal(restored.week, 4);
+  assert.equal('week' in restored, false);
   assert.equal(restored.selectedDay, 2);
   const withHistory = structuredClone(empty);
   withHistory.sessions = [session('existing', 55)];
-  withHistory.week = 1;
   withHistory.selectedDay = 3;
   const merged = importData(withHistory, backup).state;
-  assert.equal(merged.week, 1);
   assert.equal(merged.selectedDay, 3);
   assert.equal(merged.sessions.length, 2);
-  const withPreferences = structuredClone(empty);
-  withPreferences.week = 5;
-  withPreferences.selectedDay = 6;
-  assert.equal(importData(withPreferences, backup).state.week, 5);
-  assert.equal(importData(withPreferences, backup).state.selectedDay, 6);
+  const withNotes = { ...structuredClone(empty), notes: 'Mías', selectedDay: 6 };
+  assert.equal(importData(withNotes, backup).state.selectedDay, 6);
 });
 
 test('saved recovery remains available after a repaired state is persisted and reopened', () => {
@@ -409,7 +403,6 @@ test('clearHistory saves an empty history, preserves active training and prefere
   state.activeSession.exercises[0].sets.forEach(set => { set.edited = { weight: true, reps: true }; });
   state.profile = { displayName: 'Yanki', handle: '@yanki' };
   state.notes = 'Conservar mis notas';
-  state.week = 4;
   const before = JSON.stringify(state);
   const storage = memory({
     'rutina-fuerza-elegante-v7-final': JSON.stringify({ progress: { '0:banca': [{ name: 'Press banca', date: '01/09/2026', weight: 70 }] } }),
@@ -425,7 +418,6 @@ test('clearHistory saves an empty history, preserves active training and prefere
   assert.deepEqual(cleared.routine, state.routine);
   assert.deepEqual(cleared.profile, state.profile);
   assert.equal(cleared.notes, state.notes);
-  assert.equal(cleared.week, 4);
   assert.equal(JSON.stringify(state), before, 'caller input remains untouched');
   assert.equal(storage.getItem('rutina-fuerza-elegante-v7-final'), null);
   assert.equal(storage.getItem(`${STORAGE_KEY}-recovery`), null);
@@ -687,4 +679,141 @@ test('aggregated exercise history resolves equal-load duplicates using the highe
   assert.equal(records[0].weight, 30);
   assert.equal(records[0].reps, 10);
   assert.equal(records[0].volume, 480);
+});
+
+// ---- The workout in progress has a place of its own ----
+
+const training = (id = 'now', change = {}) => ({ ...session(id), finishedAt: null, exercises: [{ exerciseId: 'banca', name: 'Press banca', sets: [{ weight: 60, reps: 8, done: true, edited: {} }, { weight: 60, reps: 8, done: false, edited: {} }] }], ...change });
+const counting = storage => { const writes = []; return { ...storage, setItem: (key, value) => { writes.push(key); storage.setItem(key, value); }, get length() { return storage.length; }, writes }; };
+
+test('marking a set writes the workout in progress and never the history again', () => {
+  const storage = counting(memory()), state = fresh();
+  state.sessions = [session()];
+  state.activeSession = training();
+  saveState(state, storage);
+  assert.deepEqual(storage.writes, [STORAGE_KEY, LIVE_KEY]);
+  const saved = storage.getItem(STORAGE_KEY);
+  assert.equal('activeSession' in JSON.parse(saved), false);
+  storage.writes.length = 0;
+  state.activeSession.exercises[0].sets[1].done = true;
+  saveSession(state.activeSession, state.routine, storage);
+  assert.deepEqual(storage.writes, [LIVE_KEY]);
+  assert.equal(storage.getItem(STORAGE_KEY), saved);
+  const { state: opened, warnings } = loadState(routine, storage);
+  assert.deepEqual(warnings, []);
+  assert.deepEqual(opened.activeSession.exercises[0].sets.map(set => set.done), [true, true]);
+  assert.equal(opened.sessions.length, 1);
+});
+
+test('a workout left in progress by an earlier version goes on, and what is marked since then wins', () => {
+  const old = JSON.stringify({ ...fresh(), week: 3, sessions: [session()], activeSession: training() });
+  const storage = memory({ [STORAGE_KEY]: old });
+  const { state, warnings } = loadState(routine, storage);
+  assert.deepEqual(warnings, []);
+  assert.equal(state.activeSession.id, 'now');
+  state.activeSession.exercises[0].sets[1].done = true;
+  saveSession(state.activeSession, state.routine, storage);
+  assert.equal(storage.getItem(STORAGE_KEY), old, 'the history is not touched');
+  assert.equal(loadState(routine, storage).state.activeSession.exercises[0].sets[1].done, true);
+});
+
+test('a finished or a discarded workout does not come back', () => {
+  const storage = memory(), state = fresh();
+  state.activeSession = training();
+  saveState(state, storage);
+  const live = storage.getItem(LIVE_KEY), done = { ...training(), finishedAt: '2026-10-01T11:00:00.000Z' };
+  saveState({ ...state, sessions: [done], activeSession: null }, storage);
+  assert.equal(storage.getItem(LIVE_KEY), null);
+  storage.setItem(LIVE_KEY, live); // As if the phone had died between the two writes.
+  const { state: opened, warnings } = loadState(routine, storage);
+  assert.equal(opened.activeSession, null);
+  assert.equal(opened.sessions.length, 1);
+  assert.deepEqual(warnings, []);
+  saveState({ ...state, activeSession: null }, storage);
+  assert.equal(loadState(routine, storage).state.activeSession, null);
+});
+
+test('a damaged workout in progress is kept apart and the history opens all the same', () => {
+  for (const damaged of ['{broken', JSON.stringify(training('now', { exercises: [] })), JSON.stringify(training('now', { dayIndex: 7 }))]) {
+    const storage = memory();
+    saveState({ ...fresh(), sessions: [session()] }, storage);
+    storage.setItem(LIVE_KEY, damaged);
+    const { state, warnings, recovery } = loadState(routine, storage);
+    assert.equal(state.sessions.length, 1);
+    assert.equal(state.activeSession, null);
+    assert.equal(recovery.raw, damaged);
+    assert.equal(storage.getItem(recovery.key), damaged);
+    assert.ok(warnings.some(warning => warning.includes('entrenamiento en marcha')));
+  }
+  const live = JSON.stringify(training()), both = memory({ [STORAGE_KEY]: '{broken', [LIVE_KEY]: live });
+  const { recovery } = loadState(routine, both);
+  assert.equal(recovery.raw, '{broken', 'the history is what matters most');
+  assert.ok([...both.values].some(([key, value]) => key.startsWith(`${STORAGE_KEY}-recovery`) && value === live), 'and the sets of today are not lost');
+});
+
+test('a full phone says so and what was saved stays as it was', () => {
+  const storage = memory(), state = { ...fresh(), activeSession: training() };
+  saveState(state, storage);
+  const live = storage.getItem(LIVE_KEY);
+  const full = { ...storage, setItem: () => { throw new Error('QuotaExceededError'); } };
+  assert.throws(() => saveSession(training('now', { notes: 'otra' }), state.routine, full), /exporta una copia de seguridad/);
+  assert.equal(storage.getItem(LIVE_KEY), live);
+});
+
+test('an exercise changed for today takes the place of one of the plan, and only of one of the plan', () => {
+  const state = fresh(), [bench] = training().exercises;
+  const other = { exerciseId: 'x1', slot: 'banca', name: 'Press de pecho en máquina', weightMode: 'total', muscleGroup: 'pecho', sets: [{ weight: 50, reps: 10, done: true, edited: {} }] };
+  const open = exercises => { const storage = memory(); saveSession(training('now', { exercises }), state.routine, storage); return JSON.parse(storage.getItem(LIVE_KEY)).exercises; };
+  assert.deepEqual(open([other]).map(entry => entry.slot), ['banca'], 'the whole exercise');
+  assert.deepEqual(open([bench, other]).map(entry => entry.slot), [undefined, 'banca'], 'or only the sets that were left');
+  for (const wrong of [[{ ...other, slot: 'curl' }], [{ ...other, exerciseId: 'banca' }], [bench, { ...other, slot: undefined }], []]) assert.throws(() => open(wrong), /no corresponden a la rutina/);
+  const finished = { ...training('done', { exercises: [bench, other] }), finishedAt: '2026-10-01T11:00:00.000Z' };
+  const kept = importData(fresh(), createExport({ ...state, sessions: [finished] }, 'backup')).state;
+  assert.deepEqual(kept.sessions[0].exercises.map(entry => entry.slot), [undefined, 'banca'], 'the history remembers it');
+  assert.deepEqual(getExerciseHistory(kept).map(group => group.name), ['Press banca', 'Press de pecho en máquina'], 'and each one has its own progress');
+});
+
+test('a copy is asked for when there is something to lose, and not again until two weeks later', () => {
+  const now = Date.parse('2026-12-24T12:00:00Z'), ago = days => new Date(now - days * 86400000).toISOString();
+  const done = (...days) => days.map(day => ({ finishedAt: ago(day) }));
+  assert.equal(pendingBackup(done(3, 1), null, now), 0, 'two workouts are not enough to ask');
+  assert.equal(pendingBackup(done(5, 3, 1), null, now), 3);
+  assert.equal(pendingBackup(done(9, 7, 5, 3, 1), ago(10), now), 0, 'the last copy is recent');
+  assert.equal(pendingBackup(done(40, 30, 7, 1), ago(20), now), 0, 'only two workouts since the last one');
+  assert.equal(pendingBackup(done(40, 13, 7, 3, 1), ago(14), now), 4, 'what is already in a copy does not count');
+  assert.equal(pendingBackup([], null, now), 0);
+});
+
+test('a window knows when another one has saved since, and never mistakes its own saves for that', async () => {
+  const other = await import('../data.js?other-window'), storage = memory();
+  const mine = loadState(routine, storage).state;
+  assert.equal(savedElsewhere(storage), false); // Nothing saved yet by anyone.
+  saveState(mine, storage);
+  assert.equal(savedElsewhere(storage), false);
+  // The other one trains from start to end.
+  const theirs = other.loadState(routine, storage).state;
+  theirs.activeSession = { ...session('theirs'), finishedAt: null };
+  other.saveState(theirs, storage);
+  assert.equal(savedElsewhere(storage), true);
+  assert.equal(other.savedElsewhere(storage), false);
+  const caught = loadState(routine, storage).state;
+  assert.equal(savedElsewhere(storage), false);
+  theirs.activeSession.exercises[0].sets[1].reps = 9;
+  other.saveSession(theirs.activeSession, theirs.routine, storage); // Only the workout in progress.
+  assert.equal(savedElsewhere(storage), true);
+  loadState(routine, storage);
+  other.saveState({ ...theirs, activeSession: null }, storage); // It leaves the workout: everything else stays the same.
+  assert.equal(savedElsewhere(storage), true);
+  loadState(routine, storage);
+  caught.activeSession = { ...session('mine'), finishedAt: null };
+  saveSession(caught.activeSession, caught.routine, storage);
+  assert.equal(savedElsewhere(storage), false);
+  assert.equal(other.savedElsewhere(storage), true);
+  // A save that fails changes nothing, and what the browser throws away can be written again.
+  assert.throws(() => saveState(caught, { ...storage, setItem() { throw new Error('full'); } }));
+  assert.equal(savedElsewhere(storage), false);
+  storage.values.clear();
+  assert.equal(savedElsewhere(storage), false);
+  assert.equal(savedElsewhere({ getItem() { throw new Error('blocked'); } }), false);
+  assert.equal(savedElsewhere(), false); // No storage at all.
 });

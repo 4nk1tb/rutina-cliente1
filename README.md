@@ -2,9 +2,11 @@
 
 Tu entrenamiento, serie a serie. Es una web que se instala en el móvil como una app más: sin cuentas, sin anuncios, sin servicios de pago y con los datos guardados solo en el dispositivo.
 
-## Plan personal incluido
+## El plan con el que empiezas
 
-El plan original es **Bear Mode · Reinicio 6 días**: seis sesiones de lunes a sábado, con el domingo libre, para volver tras un parón con prioridad en brazos, pecho, cuádriceps y gemelos. Está en `default-routine.js`. `rutinas/bear-mode-reinicio.json` es la misma rutina para importarla desde **Perfil → Abrir un archivo** sin esperar a una publicación.
+Quien abre la app por primera vez dice cuántos días entrena a la semana y empieza con uno de los planes incluidos, que están en `routine-templates.js`. También puede escribir el suyo o abrir un archivo.
+
+El plan con el que nació la app es personal: **Bear Mode · Reinicio 6 días**, seis sesiones de lunes a sábado para volver tras un parón con prioridad en brazos, pecho, cuádriceps y gemelos. Está en `default-routine.js` y la app solo lo ofrece a quien lo tiene o ha entrenado con él. `rutinas/bear-mode-reinicio.json` es la misma rutina, para abrirla desde **Perfil → Abrir un archivo**.
 
 ## Arrancar en local
 
@@ -32,15 +34,16 @@ En cada publicación cambia el nombre de `CACHE_NAME` en `sw.js` y, si añades u
 
 ## Entrenar
 
-La primera visita ofrece **Tutorial rápido** (4 pasos), **Guía detallada** (7 pasos) o entrar directamente. Señalan los controles reales sin iniciar nada ni tocar tus datos. Se repiten cuando quieras en **Perfil → Ayuda**.
+La primera visita hace una sola pregunta: cuántos días entrenas a la semana. Con eso propone un plan y se puede empezar. En un iPhone, si se abre en el navegador, antes explica cómo ponerla en la pantalla de inicio. El **Tutorial rápido** (4 pasos) y la **Guía detallada** (7 pasos) señalan los controles reales sin iniciar nada ni tocar tus datos, y están siempre en **Perfil → Ayuda**.
 
 La barra de abajo tiene siempre el siguiente paso en dorado: empezar, marcar la serie que toca, descansar o terminar. Lo hecho se ve en verde.
 
 1. Elige el día (la app propone el que toca) y pulsa **Empezar entrenamiento**. En **Rutina → Editar día** se elige su día de la semana, o ninguno.
-2. Cada serie viene con el peso y las repeticiones de la última vez. Cámbialos si hace falta y marca la serie. Se admite 0 kg para ejercicios sin carga.
+2. Cada serie viene con el peso y las repeticiones de la última vez. Si entonces llegaste al máximo de repeticiones en todas las series, la app te dice que toca subir y trae escrito el peso siguiente. Cámbialo si hace falta y marca la serie. Se admite 0 kg para ejercicios sin carga.
 3. El descanso empieza solo. Puedes añadir 30 segundos o saltarlo. La siguiente serie copia el peso y las repeticiones que acabas de hacer, salvo lo que ya hayas escrito tú.
-4. **Terminar entrenamiento** enseña el resumen antes de guardar: duración, series, peso movido y récords. Solo cuentan las series marcadas.
-5. Queda en **Historial**. Desde ahí puedes compartirlo como tarjeta, imagen sin fondo o sobre una foto tuya, en tres formatos y dos tonos (**Cambiar el diseño**). En el iPhone, el menú del sistema también la guarda en Fotos.
+4. ¿La máquina está ocupada? **Cambiar por otro ejercicio** enseña otros para el mismo músculo, primero los que ya haces. Solo cambia ese día: el plan sigue igual y cada ejercicio conserva su historial.
+5. **Terminar entrenamiento** enseña el resumen antes de guardar: duración, series, peso movido y récords. Solo cuentan las series marcadas.
+6. Queda en **Historial**. Desde ahí puedes compartirlo como tarjeta, imagen sin fondo o sobre una foto tuya, en tres formatos y dos tonos (**Cambiar el diseño**). En el iPhone, el menú del sistema también la guarda en Fotos.
 
 ## El aviso al acabar el descanso
 
@@ -61,13 +64,13 @@ Mientras `RELAY`, en `push.js`, esté vacío, la app no ofrece notificaciones y 
 
 ## Rutina y progreso
 
-- Crea y edita días y ejercicios desde Rutina, importa una rutina de un entrenador o utiliza el plan original del repositorio. Cambiar el plan conserva el historial.
-- Puedes elegir otro plan y cambiarlo a tu gusto: cuerpo entero (2 o 3 días), torso y pierna (4 días) o empuje, tirón y pierna (3 o 6 días).
+- Crea y edita días y ejercicios desde Rutina, importa una rutina de un entrenador o elige un plan y cámbialo a tu gusto: cuerpo entero (2 o 3 días), torso y pierna (4 días) o empuje, tirón y pierna (3 o 6 días). Cambiar el plan conserva el historial.
+- Toca subir de peso cuando todas las series de la última vez, con el mismo peso, llegaron al máximo de repeticiones del plan y no hace más de cuatro semanas. El salto es de los que hay en un gimnasio: 2,5 kg, 5 kg a partir de 100, y de 1 a 2,5 kg en mancuernas. Si es grande para el peso que mueves, la app espera a que hagas alguna repetición más.
 - La app propone el día que toca según lo último que entrenaste y tu calendario, y calcula cuánto durará.
 - Con dos mancuernas introduces el peso de una. El volumen cuenta ambas, y carga, récords y 1RM se muestran por mancuerna. Una sola mancuerna, una barra o una máquina utilizan carga total. Puedes elegir el modo en el editor; el historial mantiene el modo con el que se registró y no compara marcas entre modos distintos.
 - Peso máximo, volumen y 1RM aproximado se calculan por ejercicio. Epley se aplica a series de 1–12 repeticiones; una repetición utiliza el peso real. Es una estimación, no una marca medida.
 - Los récords comparan sesiones anteriores del mismo ejercicio. La primera sesión establece la referencia.
-- Durante el entrenamiento y en Progreso se compara la mejor serie con la última sesión del mismo ejercicio y modo de peso. Con la misma carga se muestra el cambio de repeticiones; con las mismas repeticiones, el cambio de carga. Si cambian ambas, se muestran los dos resultados sin afirmar una mejora. Los registros antiguos sin repeticiones no generan comparaciones inventadas.
+- Durante el entrenamiento y en Progreso se compara la mejor serie con la última sesión del mismo ejercicio y modo de peso. Con la misma carga se muestra el cambio de repeticiones; con las mismas repeticiones, el cambio de carga. Si cambian ambas, se dicen las dos («2,5 kg más, con 3 repeticiones menos») y solo cuenta como mejora si suben las dos. Los registros antiguos sin repeticiones no generan comparaciones inventadas.
 - Al superar un récord de carga o de 1RM estimado aparece un aviso breve y una insignia. El descanso empieza primero; desmarcar y volver a completar no repite la celebración. La insignia desaparece si se desmarca la serie que sostenía el récord.
 - El resumen semanal cuenta días reales del calendario local. Las siluetas resaltan el grupo muscular principal indicado en los ejercicios realizados; los registros sin grupo se conservan sin inventarlo.
 - Un entrenamiento guardado por error se puede borrar desde su detalle, sin tocar el resto del historial.
@@ -78,7 +81,9 @@ Mientras `RELAY`, en `push.js`, esté vacío, la app no ofrece notificaciones y 
 
 En **Perfil → Tus datos** puedes **Guardar una copia** completa, **Enviar mi rutina** o **Enviar mi historial**. Los archivos JSON tienen versión y se validan antes de importar. La fusión conserva sesiones distintas y evita duplicar importaciones repetidas.
 
-Al abrir el historial de otra persona, **Ver sin mezclar** permite revisar las gráficas y sesiones de un cliente o amigo sin añadirlo a tus datos. Esta consulta es temporal: conserva el archivo para volver a abrirlo.
+Al guardar un entrenamiento, si hay al menos tres sin copiar y la última copia tiene más de dos semanas, la app ofrece guardar una con un toque. Perfil dice de qué día es la última.
+
+Al abrir el historial de otra persona, **Solo verlo** permite revisar las gráficas y sesiones de un cliente o amigo sin añadirlo a tus datos. Esta consulta es temporal: conserva el archivo para volver a abrirlo.
 
 La app recupera la rutina y las cargas guardadas por la versión anterior (`customRoutineData` y `rutina-fuerza-elegante-v7-final`) cuando se abre en el mismo navegador y origen. También importa sus archivos JSON antiguos. Esos registros no tenían repeticiones ni sesiones completas: se mantienen como cargas antiguas y no se inventan volumen ni 1RM. Las claves originales se conservan; una fuente corrupta se copia para recuperación antes de guardar nuevos datos.
 
@@ -98,7 +103,8 @@ No hay compilación ni bibliotecas. Cada archivo tiene un trabajo:
 | --- | --- |
 | `app.js` | Pantallas y acciones |
 | `data.js` | Migración, cálculos, importar y exportar |
-| `plan.js` | Qué día toca, siguiente serie, textos del plan |
+| `plan.js` | Qué día toca, siguiente serie, cuándo subir de peso, textos del plan |
+| `exercises.js` | Otros ejercicios para el mismo músculo |
 | `dock.js` | La barra de abajo |
 | `chart.js` | Gráficas |
 | `share.js` | Imágenes para compartir |
@@ -106,14 +112,16 @@ No hay compilación ni bibliotecas. Cada archivo tiene un trabajo:
 | `push.js` y `aviso/` | Notificación con el móvil bloqueado |
 | `motion.js` y `motion.css` | Movimiento |
 | `onboarding.js`, `onboarding-state.js` y `onboarding.css` | Guías |
-| `default-routine.js` y `routine-templates.js` | Plan original y otros planes |
+| `default-routine.js` y `routine-templates.js` | El plan con el que nació la app y los que ofrece |
 | `ui.js` | Iconos y formatos |
 | `sw.js` | Uso sin conexión y notificaciones |
+
+**Datos.** Todo está en `localStorage`. El entrenamiento en marcha se guarda aparte (`gym-log-v2-live`): marcar una serie escribe ese entrenamiento y no todo el historial, así que tarda lo mismo el primer día que con años de datos. Con la app abierta en dos pestañas, la que se queda atrás se pone al día antes de guardar nada.
 
 **Movimiento.** `motion.js` resuelve muelles de verdad y los reproduce con la Web Animations API: gestos de 0,17 a 0,22 s con un rebote del 3 al 8 %. Lo que sale acelera y lo que entra llega en la misma dirección; las palabras de los títulos entran cada 75 ms. Los datos y el temporizador cambian antes que el efecto. Con «Reducir movimiento» solo quedan fundidos y el fondo se para.
 
 **Aspecto.** Los colores, el vidrio, los radios y las curvas son variables al principio de `app.css`. Las dos tipografías (Plus Jakarta Sans y Playfair Display cursiva) van incluidas en `fonts/`, con su licencia, para que la app funcione sin conexión.
 
-**Pruebas.** Cubren el arranque en cada situación (alguien nuevo, con historial, con un entrenamiento a medias, con datos dañados), importaciones repetidas y erróneas, migración, recuperación, sesiones, estimaciones, récords, fechas, números con coma o con punto, la barra de abajo, gráficas, imágenes, movimiento, guías, sonido, uso sin conexión, cifrado de las notificaciones (con el ejemplo oficial de la norma) y el servidor de avisos. El recorrido completo se ha comprobado además en Chromium con tamaños de iPhone y de escritorio, y en WebKit para Linux, el motor de Safari: pantallas, transiciones, toques seguidos, sin conexión y movimiento reducido.
+**Pruebas.** Necesitan Node.js 24. Cubren el arranque en cada situación (alguien nuevo, con historial, con un entrenamiento a medias, con datos dañados), importaciones repetidas y erróneas, migración, recuperación, sesiones, estimaciones, récords, fechas, números con coma o con punto, la barra de abajo, gráficas, imágenes, movimiento, guías, sonido, uso sin conexión, cifrado de las notificaciones (con el ejemplo oficial de la norma) y el servidor de avisos. El recorrido completo se ha comprobado además en Chromium con tamaños de iPhone y de escritorio, y en WebKit para Linux, el motor de Safari: pantallas, transiciones, toques seguidos, sin conexión y movimiento reducido.
 
 **Pendiente.** Compartir, teclado, zonas seguras, sonido, pantalla encendida y notificaciones necesitan una prueba en un iPhone de verdad.

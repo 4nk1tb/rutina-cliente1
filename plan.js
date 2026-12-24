@@ -153,13 +153,33 @@ export function effortText(rir) {
   return `deja ${from} o ${to} repeticiones sin hacer`;
 }
 
+/** «8-12» → 8 and 12. Times and free text have no range. */
+function repsRange(reps) {
+  const range = String(reps ?? '').trim().match(/^(\d+)(?:\s*[-–a]\s*(\d+))?$/);
+  return range && { from: Number(range[1]), to: Number(range[2] ?? range[1]) };
+}
+
 /** «8-12» → «8 a 12 repeticiones». Anything that is not a number or a range is kept. */
 export function repsText(reps) {
-  const text = String(reps ?? '').trim();
-  const range = text.match(/^(\d+)(?:\s*[-–a]\s*(\d+))?$/);
-  if (!range) return text;
-  const from = Number(range[1]), to = range[2] === undefined ? from : Number(range[2]);
-  return from === to ? plural(from, 'repetición', 'repeticiones') : `${from} a ${to} repeticiones`;
+  const range = repsRange(reps);
+  if (!range) return String(reps ?? '').trim();
+  return range.from === range.to ? plural(range.from, 'repetición', 'repeticiones') : `${range.from} a ${range.to} repeticiones`;
+}
+
+const FRESH = 28 * 86400000; // After four weeks away nobody starts by going up.
+const BODY = 70; // With a weight belt the body goes up too: 5 kg more are not half as much again.
+/**
+ * The next weight, when last time every set of the plan reached the top of its repetitions with the same one.
+ * It is the smallest step a gym usually has, and only if the bottom of the range is within reach with it
+ * (Epley, with two repetitions left undone): from 5 to 7,5 kg takes more than reaching the top. Otherwise null.
+ */
+export function nextWeight(exercise, previous, now = Date.now()) {
+  const range = repsRange(exercise.reps), sets = previous?.sets || [], weight = sets[0]?.weight;
+  if (!range?.from || !weight || sets.length < exercise.sets || now - new Date(previous.finishedAt) > FRESH) return null;
+  const step = exercise.weightMode === 'perDumbbell' ? weight % 1 || (weight > 10 && weight % 2) ? 2.5 : weight < 10 ? 1 : 2 : weight < 100 ? 2.5 : 5;
+  const load = weight + (/dominada|fondos|lastr/i.test(exercise.name) ? BODY : 0);
+  const enough = Math.max(range.to, Math.round((30 + range.from) * (load + step) / load) - 32);
+  return sets.every(set => set.weight === weight && set.reps >= enough) ? { weight: weight + step, reps: range.from, reached: Math.min(...sets.map(set => set.reps)) } : null;
 }
 
 /** «3 series de 8 a 12». Times and free text keep their own words: «2 series · 30 s por lado». */
@@ -167,13 +187,3 @@ export function goalText(exercise) {
   const reps = repsText(exercise.reps), sets = plural(exercise.sets, 'serie', 'series');
   return / repetici(ón|ones)$/.test(reps) ? `${sets} de ${reps.replace(/ repetici(ón|ones)$/, '')}` : reps ? `${sets} · ${reps}` : sets;
 }
-
-/** The six weeks of the original plan, without jargon. */
-export const WEEK_HINTS = {
-  1: 'Semana para volver: 2 series por ejercicio, con mucho menos peso que en tus mejores marcas. Deja 3 o 4 repeticiones sin hacer.',
-  2: 'Una serie menos en los ejercicios de 3 o 4 series. Deja 2 o 3 repeticiones sin hacer.',
-  3: 'Todas las series. Deja 2 repeticiones sin hacer en los ejercicios grandes y 1 o 2 en los que trabajan un solo músculo.',
-  4: 'Deja 1 o 2 sin hacer en los ejercicios grandes y 0 o 1 en los de un solo músculo. Solo en la última serie de extensión de cuádriceps, curl femoral y curl predicador en máquina puedes alargar: descansa unos segundos y sigue, o baja el peso y sigue.',
-  5: 'Igual que la semana 4. Intenta hacer alguna repetición más o subir un poco el peso.',
-  6: 'Última semana: mira tu progreso. La semana 1 del siguiente bloque es más suave y sirve para recuperar.',
-};

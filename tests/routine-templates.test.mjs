@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { ROUTINE_TEMPLATES } from '../routine-templates.js';
+import { ROUTINE_TEMPLATES, planFor } from '../routine-templates.js';
 import { MUSCLE_GROUPS, normalizeRoutine } from '../data.js';
 
 const options = () => ROUTINE_TEMPLATES.flatMap(template => template.options);
@@ -19,6 +19,11 @@ test('the template picker offers full body 2/3, upper/lower 4 and PPL 3/6 days',
       assert.ok(option.routine.days.every(day => day.exercises.length === 6));
     }
   }
+});
+
+test('whoever says how many days they can go gets a plan for those days', () => {
+  assert.deepEqual([2, 3, 4, 5, 6].map(days => planFor(days).routine.name), ['Cuerpo entero · 2 días', 'Cuerpo entero · 3 días', 'Torso y pierna · 4 días', 'Empuje, tirón y pierna · 6 días', 'Empuje, tirón y pierna · 6 días']);
+  for (const days of [2, 3, 4, 5, 6]) { const { name, description, routine } = planFor(days); assert.ok(name && description && normalizeRoutine(routine).days.length >= days); }
 });
 
 test('every option passes routine normalization without losing exercise metadata', () => {

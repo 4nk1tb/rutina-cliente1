@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { WEEK_HINTS, currentExercise, dayParts, dayTab, effortText, estimateMinutes, goalText, isRestDay, joinDay, nextSet, placeInWeek, plannedSets, plural, repsText, restShort, restText, sentence, splitDay, suggestDay, upcoming, weekdayOf } from '../plan.js';
+import { currentExercise, dayParts, dayTab, effortText, estimateMinutes, goalText, isRestDay, joinDay, nextSet, nextWeight, placeInWeek, plannedSets, plural, repsText, restShort, restText, sentence, splitDay, suggestDay, upcoming, weekdayOf } from '../plan.js';
 import { defaultRoutineData } from '../default-routine.js';
 import { ROUTINE_TEMPLATES } from '../routine-templates.js';
 
@@ -123,9 +123,38 @@ test('what comes after today names the day and never lands on a rest day', () =>
   assert.equal(upcoming(null), null);
 });
 
-test('the hint of every week is free of jargon', () => {
-  assert.deepEqual(Object.keys(WEEK_HINTS), ['1', '2', '3', '4', '5', '6']);
-  for (const hint of Object.values(WEEK_HINTS)) assert.doesNotMatch(hint, /\b(RIR|RPE|MEV|MRV|deload|rest-pause|drop-?set|1RM)\b/i);
+const now = Date.parse('2026-12-24T18:00:00Z');
+const last = (weight, reps, days = 3) => ({ finishedAt: new Date(now - days * 86400000).toISOString(), sets: reps.map(count => ({ weight, reps: count, done: true })) });
+const up = (weight, reps, change = {}, days) => nextWeight({ name: 'Press', sets: 3, reps: '8-12', ...change }, last(weight, reps, days), now);
+
+test('the weight goes up when every set reached the top of its repetitions, and starts again from the bottom', () => {
+  assert.deepEqual(up(60, [12, 12, 12]), { weight: 62.5, reps: 8, reached: 12 });
+  assert.deepEqual(up(60, [14, 13, 12, 12]), { weight: 62.5, reps: 8, reached: 12 }, 'one set more than planned is not a problem');
+  assert.deepEqual(up(100, [5, 5, 5], { reps: '5' }), { weight: 105, reps: 5, reached: 5 }, 'a single number is its own top');
+  assert.equal(up(60, [12, 12, 11]), null, 'one repetition short');
+  assert.equal(up(60, [12, 12]), null, 'a set short');
+  assert.equal(nextWeight({ name: 'Press', sets: 3, reps: '8-12' }, { ...last(60, [12, 12]), sets: [...last(60, [12, 12]).sets, { weight: 50, reps: 12, done: true }] }, now), null, 'not with the same weight in all of them');
+});
+
+test('nobody is told to go up without a weight, without repetitions, without a last time or after a month away', () => {
+  assert.equal(up(0, [12, 12, 12]), null);
+  for (const reps of ['30 s', 'al fallo', '', undefined]) assert.equal(up(60, [30, 30, 30], { reps }), null);
+  assert.equal(nextWeight({ name: 'Press', sets: 3, reps: '8-12' }, null, now), null);
+  assert.ok(up(60, [12, 12, 12], {}, 27));
+  assert.equal(up(60, [12, 12, 12], {}, 29), null);
+});
+
+test('the step is one a gym has, and a small weight waits for more repetitions before such a big jump', () => {
+  const dumbbells = { weightMode: 'perDumbbell' };
+  assert.equal(up(20, [12, 12, 12], dumbbells).weight, 22);
+  assert.equal(up(8, [20, 20, 20], { ...dumbbells, reps: '12-20' }).weight, 9);
+  for (const [now, next] of [[12.5, 15], [15, 17.5], [16, 18], [7.5, 10], [9, 10], [10, 12], [25, 27.5]]) assert.equal(up(now, [40, 40, 40], { ...dumbbells, reps: '8-10' }).weight, next, `${now} kg`);
+  assert.equal(up(12.5, [13, 13, 13], { ...dumbbells, reps: '8-10' }), null);
+  assert.ok(up(12.5, [14, 14, 14], { ...dumbbells, reps: '8-10' }));
+  assert.equal(up(5, [15, 15, 15], { reps: '12-15' }), null, 'from 5 to 7,5 kg is half as much again');
+  assert.ok(up(5, [31, 31, 31], { reps: '12-15' }));
+  assert.equal(up(10, [8, 8, 8], { reps: '5-8' }), null);
+  assert.deepEqual(up(10, [8, 8, 8], { reps: '5-8', name: 'Dominadas' }), { weight: 12.5, reps: 5, reached: 8 }, 'with a belt the body counts too');
 });
 
 test('the editor splits a day into its weekday and its name, and puts them back letter by letter', () => {

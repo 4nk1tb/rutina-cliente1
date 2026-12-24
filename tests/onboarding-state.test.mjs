@@ -27,8 +27,7 @@ test('existing history, migrated loads, active training, profile and personal pr
     { activeSession: { id: 'active' } },
     { profile: { displayName: 'Yanki', handle: '' } },
     { profile: { displayName: '', handle: '@yanki' } },
-    { notes: 'Mantener la técnica' },
-    { week: 4 }
+    { notes: 'Mantener la técnica' }
   ];
   for (const variation of variations) {
     const state = { ...fresh(), ...variation };

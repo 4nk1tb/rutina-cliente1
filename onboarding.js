@@ -84,18 +84,16 @@ export function positionTour({ viewport, target, cardHeight = 280, cardWidth = 3
 }
 
 /** A presentation-only tour. The host owns navigation and all training state. */
-export function createOnboarding({ dialog, icon = () => '', onStart, onStep, onRestore, onComplete, onChooseRoutine, notice }) {
+export function createOnboarding({ dialog, icon = () => '', onStart, onStep, onRestore, onComplete }) {
   const document = dialog.ownerDocument;
   const window = document.defaultView || globalThis;
   const motion = createMotion(dialog);
   let active = false;
-  let phase = 'closed';
   let mode = null;
   let index = 0;
   let returnFocus = null;
   let captured = false;
   let navigating = false;
-  let transitioning = false;
   let activationPending = false;
   let target = null;
   let pendingFrame = null;
@@ -109,10 +107,6 @@ export function createOnboarding({ dialog, icon = () => '', onStart, onStep, onR
     if (!element?.isConnected) return false;
     const rectangle = element.getBoundingClientRect?.();
     return !rectangle || (rectangle.width > 0 && rectangle.height > 0);
-  }
-  /** `title` is HTML. The steps already have «Omitir guía», so only the first sheet carries a cross. */
-  function header(title, description, cross = false) {
-    return `<div class="dialog-header guide-header"><div><h2 id="guide-title" tabindex="-1">${title}</h2><p id="guide-description" class="caption">${escapeHTML(description)}</p></div>${cross ? `<button type="button" class="icon-btn" data-guide-action="close" aria-label="Cerrar guía">${glyph('close')}</button>` : ''}</div>`;
   }
   function cancelFrame() {
     if (pendingFrame === null) return;
@@ -138,7 +132,7 @@ export function createOnboarding({ dialog, icon = () => '', onStart, onStep, onR
     }
   }
   function position() {
-    if (!active || phase !== 'tour' || !dialog.open) return;
+    if (!active || !dialog.open) return;
     const card = find('.tour-card');
     if (!card) return;
     const bounds = viewport();
@@ -153,12 +147,12 @@ export function createOnboarding({ dialog, icon = () => '', onStart, onStep, onR
     for (const side of ['top', 'bottom', 'left', 'right']) applyRectangle(find(`.tour-shade[data-side="${side}"]`), result.shades[side]);
   }
   function schedulePosition() {
-    if (!active || phase !== 'tour' || pendingFrame !== null) return;
+    if (!active || pendingFrame !== null) return;
     if (typeof window.requestAnimationFrame !== 'function') { position(); return; }
     pendingFrame = window.requestAnimationFrame(() => { pendingFrame = null; position(); });
   }
   function alignTarget() {
-    if (!active || phase !== 'tour' || !visible(target) || target.closest?.('#dock')) return; // The dock floats: scrolling would only move the page behind it.
+    if (!active || !visible(target) || target.closest?.('#dock')) return; // The dock floats: scrolling would only move the page behind it.
     const bounds = viewport();
     const mobile = bounds.width < 700;
     const previousMargin = target.style.scrollMarginTop;
@@ -176,7 +170,7 @@ export function createOnboarding({ dialog, icon = () => '', onStart, onStep, onR
     schedulePosition();
   }
   function outsideAction(event) {
-    if (!active || phase !== 'tour' || navigating || activationPending || dialog.contains(event.target)) return;
+    if (!active || navigating || activationPending || dialog.contains(event.target)) return;
     if (event.type === 'click' && !event.target.closest?.('button, a[href], input, select, textarea, summary, [data-action], [contenteditable="true"], [role="button"], [role="tab"], [role="switch"], [role="checkbox"], [tabindex]:not([tabindex="-1"])')) return;
     // Do not prevent the real action; the tour simply gets out of its way.
     finish('skipped', { restore: false, focus: false });
@@ -211,14 +205,6 @@ export function createOnboarding({ dialog, icon = () => '', onStart, onStep, onR
     window.visualViewport?.removeEventListener?.('resize', resized);
     window.visualViewport?.removeEventListener?.('scroll', schedulePosition);
   }
-  function switchDialog(tour) {
-    transitioning = true;
-    if (dialog.open) dialog.close();
-    dialog.classList.toggle('guide-tour', tour);
-    dialog.setAttribute('aria-modal', String(!tour));
-    if (tour) dialog.show(); else dialog.showModal();
-    transitioning = false;
-  }
   function restoreView() {
     if (!captured) return null;
     captured = false;
@@ -226,26 +212,10 @@ export function createOnboarding({ dialog, icon = () => '', onStart, onStep, onR
     try { return onRestore?.() || null; }
     finally { navigating = false; }
   }
-  function showChooser(animate = true) {
-    stopObservers();
-    phase = 'chooser';
-    mode = null;
-    index = 0;
-    target = null;
-    const install = notice?.() || '';
-    dialog.innerHTML = header('Entrena. Anota. <em>Repite.</em>', 'Tu plan ya está listo. El botón dorado siempre te dice qué toca.', true) + `
-      ${install}<div class="guide-body guide-choices">
-        <button type="button" class="guide-choice" data-guide-action="choose" data-guide-mode="simple"><span class="guide-choice-icon">${glyph('clock')}</span><span class="guide-choice-copy"><strong class="guide-choice-title">Tutorial rápido</strong><span class="guide-choice-meta">4 pasos · 1 minuto</span><span>Lo justo para empezar hoy.</span></span>${glyph('arrow')}</button>
-        <button type="button" class="guide-choice" data-guide-action="choose" data-guide-mode="detailed"><span class="guide-choice-icon">${glyph('list')}</span><span class="guide-choice-copy"><strong class="guide-choice-title">Guía detallada</strong><span class="guide-choice-meta">7 pasos · 2 minutos</span><span>Todo lo que puedes hacer, con tus ajustes y tus copias.</span></span>${glyph('arrow')}</button>
-      </div><div class="dialog-footer guide-footer"><button type="button" class="btn ${install ? 'secondary' : 'primary'}" data-guide-action="skip">${install ? 'Seguir en Safari' : 'Empezar'}</button></div>`;
-    switchDialog(false);
-    if (animate) motion.content(find('.guide-body'));
-    focusTitle();
-  }
   function renderStep(animate = true) {
     cancelFrame();
     resizeObserver?.disconnect();
-    const before = animate && phase === 'tour' ? { light: placeOf(find('.tour-spotlight')), card: placeOf(find('.tour-card')) } : {};
+    const before = animate ? { light: placeOf(find('.tour-spotlight')), card: placeOf(find('.tour-card')) } : {};
     const route = ROUTES[mode];
     const key = route[index];
     const last = index === route.length - 1;
@@ -256,10 +226,11 @@ export function createOnboarding({ dialog, icon = () => '', onStart, onStep, onR
     target = step.target || null;
     alignTarget();
     const progress = `<div class="guide-progress"><p class="caption">${mode === 'simple' ? 'Tutorial rápido' : 'Guía detallada'} · Paso ${index + 1} de ${route.length}${step.name ? ` <span class="guide-step-name">· ${escapeHTML(step.name)}</span>` : ''}</p><div class="guide-dots" aria-hidden="true">${route.map((_, dot) => `<span class="${dot === index ? 'active' : dot < index ? 'visited' : ''}"></span>`).join('')}</div></div>`;
-    dialog.innerHTML = `<div class="tour-shade" data-side="top" aria-hidden="true"></div><div class="tour-shade" data-side="bottom" aria-hidden="true"></div><div class="tour-shade" data-side="left" aria-hidden="true"></div><div class="tour-shade" data-side="right" aria-hidden="true"></div><div class="tour-spotlight" aria-hidden="true"></div><section class="tour-card" aria-labelledby="guide-title" aria-describedby="guide-description">${progress}${header(escapeHTML(step.title || 'Conoce este apartado'), step.description || 'Aquí encontrarás los controles de esta sección. Puedes seguir con la guía o explorar la app.')}
-      <div class="dialog-footer guide-footer"><button type="button" class="btn secondary" data-guide-action="back">${glyph('back')} Atrás</button><button type="button" class="btn primary" data-guide-action="${last ? 'complete' : 'next'}">${last ? 'Ir a entrenar' : `Siguiente ${glyph('arrow')}`}</button>${!last ? '<button type="button" class="btn subtle guide-skip" data-guide-action="skip">Omitir guía</button>'
-        : step.offerPlan && onChooseRoutine ? '<button type="button" class="btn subtle guide-skip" data-guide-action="routine">Elegir otro plan</button>' : ''}</div></section>`;
-    if (!dialog.open || !dialog.classList.contains('guide-tour')) switchDialog(true);
+    const skip = '<button type="button" class="btn subtle guide-skip" data-guide-action="skip">Omitir guía</button>';
+    dialog.innerHTML = `${['top', 'bottom', 'left', 'right'].map(side => `<div class="tour-shade" data-side="${side}" aria-hidden="true"></div>`).join('')}<div class="tour-spotlight" aria-hidden="true"></div><section class="tour-card" aria-labelledby="guide-title" aria-describedby="guide-description">${progress}
+      <div class="dialog-header guide-header"><div><h2 id="guide-title" tabindex="-1">${escapeHTML(step.title || 'Conoce este apartado')}</h2><p id="guide-description" class="caption">${escapeHTML(step.description || 'Aquí encontrarás los controles de esta sección. Puedes seguir con la guía o explorar la app.')}</p></div></div>
+      <div class="dialog-footer guide-footer">${index ? `<button type="button" class="btn secondary" data-guide-action="back">${glyph('back')} Atrás</button>` : skip}<button type="button" class="btn primary" data-guide-action="${last ? 'complete' : 'next'}">${last ? 'Ir a entrenar' : `Siguiente ${glyph('arrow')}`}</button>${index && !last ? skip : ''}</div></section>`;
+    if (!dialog.open) dialog.show();
     position();
     focusTitle();
     resizeObserver?.observe(find('.tour-card'));
@@ -268,37 +239,16 @@ export function createOnboarding({ dialog, icon = () => '', onStart, onStep, onR
     motion.morph(find('.tour-spotlight'), before.light);
     motion.morph(find('.tour-card'), before.card, true);
   }
-  function beginTour(nextMode) {
-    if (!Object.hasOwn(ROUTES, nextMode)) return;
-    mode = nextMode;
-    index = 0;
-    phase = 'tour';
-    navigating = true;
-    try { onStart?.(nextMode); captured = true; }
-    finally { navigating = false; }
-    renderStep(false);
-    activationPending = true;
-    const activate = () => { activationPending = false; };
-    if (typeof window.queueMicrotask === 'function') window.queueMicrotask(activate);
-    else globalThis.queueMicrotask(activate);
-    startObservers();
-    resizeObserver?.observe(find('.tour-card'));
-    if (visible(target)) resizeObserver?.observe(target);
-  }
   function finish(status, { restore = true, focus = true } = {}) {
     if (!active) return;
     active = false;
-    phase = 'closed';
     stopObservers();
     document.removeEventListener('keydown', escape, true);
-    for (const animation of find('.tour-card')?.getAnimations?.() || find('.guide-body')?.getAnimations?.() || []) animation.cancel();
+    for (const animation of find('.tour-card')?.getAnimations?.() || []) animation.cancel();
     markOnboardingSeen(status);
     const previous = returnFocus;
     returnFocus = null;
-    transitioning = true;
     if (dialog.open) dialog.close();
-    dialog.classList.remove('guide-tour');
-    transitioning = false;
     const replacement = restore ? restoreView() : null;
     captured = false;
     target = null;
@@ -307,13 +257,22 @@ export function createOnboarding({ dialog, icon = () => '', onStart, onStep, onR
   }
   function close() { finish('skipped'); }
   function open(requestedMode) {
-    if (active || dialog.open) return;
+    if (active || dialog.open || !Object.hasOwn(ROUTES, requestedMode)) return;
     returnFocus = document.activeElement;
     active = true;
+    mode = requestedMode;
+    index = 0;
     markOnboardingSeen('started');
     document.addEventListener('keydown', escape, true);
-    if (Object.hasOwn(ROUTES, requestedMode)) beginTour(requestedMode);
-    else showChooser(false);
+    navigating = true;
+    try { onStart?.(mode); captured = true; }
+    finally { navigating = false; }
+    renderStep(false);
+    activationPending = true; // The tap that opened it is not one that ends it.
+    queueMicrotask(() => { activationPending = false; });
+    startObservers();
+    resizeObserver?.observe(find('.tour-card'));
+    if (visible(target)) resizeObserver?.observe(target);
   }
 
   dialog.addEventListener('click', event => {
@@ -321,20 +280,12 @@ export function createOnboarding({ dialog, icon = () => '', onStart, onStep, onR
     const button = event.target.closest?.('[data-guide-action]');
     if (!button || !dialog.contains(button) || button.disabled) return;
     switch (button.dataset.guideAction) {
-      case 'choose': if (phase === 'chooser') beginTour(button.dataset.guideMode); break;
-      case 'back':
-        if (phase !== 'tour') break;
-        if (index > 0) { index -= 1; renderStep(); }
-        else { stopObservers(); restoreView(); showChooser(); }
-        break;
-      case 'next': if (phase === 'tour' && index < ROUTES[mode].length - 1) { index += 1; renderStep(); } break;
+      case 'back': if (index > 0) { index -= 1; renderStep(); } break;
+      case 'next': if (index < ROUTES[mode].length - 1) { index += 1; renderStep(); } break;
       case 'complete': finish('completed', { restore: false, focus: false }); onComplete?.(); break;
-      case 'routine': finish('completed', { restore: false, focus: false }); onChooseRoutine?.(); break;
-      case 'close':
       case 'skip': close(); break;
     }
   });
-  dialog.addEventListener('cancel', event => { if (active) { event.preventDefault(); close(); } });
-  dialog.addEventListener('close', () => { if (active && !transitioning && !dialog.open) close(); });
+  dialog.addEventListener('close', () => { if (active && !dialog.open) close(); });
   return { open, close };
 }

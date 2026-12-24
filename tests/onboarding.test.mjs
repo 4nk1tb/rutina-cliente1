@@ -64,8 +64,6 @@ class Dialog extends EventTarget {
   attributes = new Map();
   constructor(ownerDocument) {
     super(); this.ownerDocument = ownerDocument;
-    const classes = new Set();
-    this.classList = { contains: value => classes.has(value), remove: value => classes.delete(value), toggle: (value, enabled) => enabled ? classes.add(value) : classes.delete(value) };
   }
   set innerHTML(html) {
     for (const node of this.nodes) node.isConnected = false;
@@ -86,7 +84,7 @@ class Dialog extends EventTarget {
   close() { this.open = false; this.dispatchEvent(new Event('close')); }
 }
 
-function setup({ missingTarget = false, replacementFocus = false, focusDuringStep = false, offerPlan = false, notice, width = 390, height = 844 } = {}) {
+function setup({ missingTarget = false, replacementFocus = false, focusDuringStep = false, width = 390, height = 844 } = {}) {
   const originalStorage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
   const values = new Map([['gym-log-v2', '{"existing":"training data must remain intact"}']]);
   const writes = [];
@@ -122,12 +120,10 @@ function setup({ missingTarget = false, replacementFocus = false, focusDuringSte
     onStep: key => {
       calls.push(`step:${key}`);
       if (focusDuringStep) target.focus();
-      return { target: missingTarget ? null : target, offerPlan, title: `< ${key} & Repite`, description: `Controles de ${key}`, name: key };
+      return { target: missingTarget ? null : target, title: `< ${key} & Repite`, description: `Controles de ${key}`, name: key };
     },
     onRestore: () => { calls.push('restore'); return replacementFocus ? replacement : null; },
     onComplete: () => calls.push('complete'),
-    onChooseRoutine: () => calls.push('routine'),
-    notice,
   });
   return {
     guide, dialog, trigger, replacement, target, calls, storage, values, writes, document, window, frames, observers,
@@ -146,15 +142,15 @@ function setup({ missingTarget = false, replacementFocus = false, focusDuringSte
   };
 }
 
-test('first-open chooser is modal; skip persists only its marker and restores opener focus', () => {
+test('the guide opens over the page, leaves nothing but its mark and gives the focus back', () => {
   const app = setup();
   try {
     app.guide.open();
+    app.guide.open('otra');
+    assert.equal(app.dialog.open, false, 'there is no guide without knowing which one');
+    app.guide.open('simple');
     assert.equal(app.dialog.open, true);
-    assert.equal(app.dialog.modal, true);
-    assert.match(app.dialog.innerHTML, /Tutorial rápido/);
-    assert.match(app.dialog.innerHTML, /Guía detallada/);
-    assert.doesNotMatch(app.dialog.innerHTML, /serie de prueba/);
+    assert.equal(app.dialog.modal, false, 'the page behind can still be touched');
     assert.equal(app.status(), 'started');
     app.click('skip');
     assert.equal(app.status(), 'skipped');
@@ -163,7 +159,7 @@ test('first-open chooser is modal; skip persists only its marker and restores op
     assert.equal(app.values.get('gym-log-v2'), '{"existing":"training data must remain intact"}');
     assert.ok(app.writes.every(key => key === ONBOARDING_KEY));
     assert.equal(shouldShowOnboarding({ sessions: [], profile: {} }, app.storage), false);
-    assert.deepEqual(app.calls, []);
+    assert.deepEqual(app.calls, ['start:simple', 'step:routine', 'restore']);
   } finally { app.restore(); }
 });
 
@@ -171,8 +167,6 @@ test('both tours navigate real sections using four or seven steps without creati
   const app = setup({ focusDuringStep: true });
   try {
     app.guide.open('simple');
-    assert.equal(app.dialog.modal, false);
-    assert.equal(app.dialog.classList.contains('guide-tour'), true);
     assert.match(app.dialog.innerHTML, /Paso 1 de 4/);
     assert.match(app.dialog.innerHTML, /&lt; routine &amp; Repite/);
     assert.doesNotMatch(app.dialog.innerHTML, /guide-demo/);
@@ -188,20 +182,21 @@ test('both tours navigate real sections using four or seven steps without creati
   } finally { app.restore(); }
 });
 
-test('back from the first step restores the initial UI before showing the chooser and captures again', () => {
+test('the first step has a way out but no way back, and the others have both', () => {
   const app = setup();
   try {
     app.guide.open('simple');
-    app.click('next'); app.click('back');
-    assert.match(app.dialog.innerHTML, /Paso 1 de 4/);
+    assert.doesNotMatch(app.dialog.innerHTML, /data-guide-action="back"/);
+    assert.match(app.dialog.innerHTML, /data-guide-action="skip"/);
+    app.click('next');
+    assert.match(app.dialog.innerHTML, /Paso 2 de 4/);
+    assert.match(app.dialog.innerHTML, /data-guide-action="skip"/);
     app.click('back');
-    assert.equal(app.dialog.modal, true);
-    assert.equal(app.dialog.classList.contains('guide-tour'), false);
-    assert.equal(app.calls.filter(call => call === 'restore').length, 1);
-    assert.equal(app.frames.size, 0);
-    app.click('choose', 'detailed');
-    assert.match(app.dialog.innerHTML, /Paso 1 de 7/);
-    assert.equal(app.calls.filter(call => call.startsWith('start:')).length, 2);
+    assert.match(app.dialog.innerHTML, /Paso 1 de 4/);
+    for (let step = 1; step < 4; step++) app.click('next');
+    assert.doesNotMatch(app.dialog.innerHTML, /data-guide-action="skip"/, 'at the end there is nothing left to skip');
+    assert.equal(app.calls.filter(call => call.startsWith('start:')).length, 1);
+    assert.ok(!app.calls.includes('restore'));
   } finally { app.restore(); }
 });
 
@@ -320,44 +315,6 @@ test('both guides end where training starts, exactly once, and never go back to 
   } finally { app.restore(); }
 });
 
-test('someone new can swap the plan at the end of the guide instead of training with it', () => {
-  const app = setup({ offerPlan: true });
-  try {
-    app.guide.open('simple');
-    assert.doesNotMatch(app.dialog.innerHTML, /Elegir otro plan/, 'only once the plan has been seen');
-    for (let step = 1; step < 4; step++) app.click('next');
-    assert.match(app.dialog.innerHTML, /Elegir otro plan/);
-    app.click('routine');
-    assert.equal(app.status(), 'completed');
-    assert.deepEqual(app.calls.filter(call => ['routine', 'complete', 'restore'].includes(call)), ['routine']);
-  } finally { app.restore(); }
-});
-
-test('the first sheet can carry a notice, such as installing the app before writing anything in it', () => {
-  let shown = 0;
-  const app = setup({ notice: () => { shown++; return '<p class="guide-install">Primero, ponla en tu pantalla de inicio</p>'; } });
-  try {
-    app.guide.open();
-    assert.match(app.dialog.innerHTML, /guide-install[\s\S]*Tutorial rápido/, 'before the two ways to start');
-    assert.match(app.dialog.innerHTML, /btn secondary" data-guide-action="skip">Seguir en Safari</, 'going on without installing is not the advice');
-    app.click('choose', 'simple');
-    assert.doesNotMatch(app.dialog.innerHTML, /guide-install/);
-    assert.equal(shown, 1);
-  } finally { app.restore(); }
-});
-
-test('the first sheet says what the app does and its main button goes straight in', () => {
-  const app = setup();
-  try {
-    app.guide.open();
-    assert.match(app.dialog.innerHTML, /Entrena\. Anota\. <em>Repite\.<\/em>/);
-    assert.match(app.dialog.innerHTML, /btn primary" data-guide-action="skip">Empezar</);
-    app.click('skip');
-    assert.equal(app.status(), 'skipped');
-    assert.equal(app.dialog.open, false);
-  } finally { app.restore(); }
-});
-
 test('a step about the dock leaves the page where it is, because the dock floats over it', () => {
   const app = setup();
   try {
@@ -371,7 +328,7 @@ test('a step about the dock leaves the page where it is, because the dock floats
 test('missing targets fall back to a usable centered card and delayed native close is harmless', () => {
   const app = setup({ missingTarget: true });
   try {
-    app.guide.open(); app.click('choose', 'simple');
+    app.guide.open('simple');
     app.dialog.dispatchEvent(new Event('close'));
     assert.equal(app.dialog.open, true);
     assert.equal(app.dialog.querySelector('.tour-spotlight').hidden, true);

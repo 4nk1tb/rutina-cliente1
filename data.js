@@ -1,5 +1,7 @@
 // Portable, local-first storage. All imports are validated before touching state.
 export const STORAGE_KEY = 'gym-log-v2';
+/** The workout in progress has a place of its own: marking a set must not write years of history again. */
+export const LIVE_KEY = `${STORAGE_KEY}-live`;
 export const MUSCLE_GROUPS = Object.freeze(['pecho', 'espalda', 'hombros', 'biceps', 'triceps', 'cuadriceps', 'isquios', 'gluteos', 'gemelos', 'core', 'otros']);
 export const WEIGHT_MODES = Object.freeze(['total', 'perDumbbell']);
 const LEGACY_KEY = 'rutina-fuerza-elegante-v7-final';
@@ -7,8 +9,11 @@ const LIMITS = { bytes: 10 * 1024 * 1024, days: 31, exercises: 100, sets: 100, s
 const own = (object, key) => Object.prototype.hasOwnProperty.call(object, key);
 const clone = value => JSON.parse(JSON.stringify(value));
 const fail = message => { throw new Error(message); };
+const checked = new WeakSet(); // Saved workouts never change, so each one is checked only once.
+const known = new Map(); // What this window read or wrote last.
+const tooBig = text => text.length * 3 > LIMITS.bytes && new TextEncoder().encode(text).byteLength > LIMITS.bytes; // No character needs more than three bytes.
 
-function inspectJson(value) {
+function inspectJson(value, measure = true) {
   const visited = new Set();
   const queue = [{ value, depth: 0 }];
   let count = 0;
@@ -20,16 +25,17 @@ function inspectJson(value) {
     if (typeof item !== 'object') fail('El archivo debe contener solamente datos JSON.');
     const prototype = Object.getPrototypeOf(item);
     if (!Array.isArray(item) && prototype !== Object.prototype && prototype !== null) fail('La estructura del archivo no es válida.');
-    if (visited.has(item)) continue;
+    if (visited.has(item) || checked.has(item)) continue;
     visited.add(item);
     for (const key of Object.keys(item)) {
       if (['__proto__', 'prototype', 'constructor'].includes(key)) fail('El archivo contiene una propiedad no permitida.');
       queue.push({ value: item[key], depth: depth + 1 });
     }
   }
+  if (!measure) return;
   let serialized;
   try { serialized = JSON.stringify(value); } catch { fail('No se pueden leer los datos JSON.'); }
-  if (!serialized || new TextEncoder().encode(serialized).byteLength > LIMITS.bytes) fail('El archivo supera el límite de 10 MB.');
+  if (!serialized || tooBig(serialized)) fail('El archivo supera el límite de 10 MB.');
 }
 
 function object(value, label) {
@@ -228,6 +234,7 @@ function normalizeSession(value, active = false) {
         return clean;
       })
     };
+    if (exercise.slot !== undefined) cleanExercise.slot = requiredString(exercise.slot, 128, 'El lugar del ejercicio en la rutina');
     if (exercise.muscleGroup !== undefined) cleanExercise.muscleGroup = muscleGroup(exercise.muscleGroup);
     if (exercise.weightMode !== undefined) cleanExercise.weightMode = weightMode(exercise.weightMode);
     return cleanExercise;
@@ -246,6 +253,20 @@ function normalizeSession(value, active = false) {
     if (value.restName !== undefined) session.restName = string(value.restName, 160, 'El nombre del descanso');
   }
   if (finishedAt && !exercises.some(exercise => exercise.sets.some(set => set.done))) fail('Una sesión guardada necesita al menos una serie completada.');
+  if (finishedAt && !active) checked.add(session);
+  return session;
+}
+
+/** The workout in progress belongs to a day of the plan. An exercise changed for today says whose place it takes (`slot`). */
+function normalizeActive(value, routine) {
+  const session = normalizeSession(value, true);
+  if (session.finishedAt) fail('La sesión activa no es válida.');
+  const day = routine.days[session.dayIndex];
+  if (!day) fail('La sesión activa no corresponde a ningún día de la rutina.');
+  const planned = new Map(day.exercises.filter(exercise => exercise.sets).map(exercise => [exercise.id, normalizedName(exercise.name)]));
+  const matching = session.exercises.every(entry => entry.slot === undefined ? planned.get(entry.exerciseId) === normalizedName(entry.name) : planned.has(entry.slot) && !planned.has(entry.exerciseId));
+  const covered = new Set(session.exercises.map(entry => entry.slot ?? entry.exerciseId)).size === planned.size;
+  if (!planned.size || !matching || !covered) fail('Los ejercicios de la sesión activa no corresponden a la rutina. Termina la sesión antes de cambiar el plan.');
   return session;
 }
 
@@ -265,27 +286,20 @@ function normalizeProfile(value = {}) {
   return { displayName: string(value.displayName, 80, 'El nombre del perfil', ''), handle: string(value.handle, 80, 'El usuario del perfil', '') };
 }
 
-function normalizeState(value) {
-  inspectJson(value);
+function normalizeState(value, measure = true) {
+  inspectJson(value, measure);
   object(value, 'Los datos');
   if (value.schemaVersion !== 2) fail('La versión de los datos no es compatible.');
   const routine = normalizeRoutine(value.routine);
-  const sessions = array(value.sessions, LIMITS.sessions, 'Las sesiones').map(session => normalizeSession(session));
+  const sessions = array(value.sessions, LIMITS.sessions, 'Las sesiones').map(session => checked.has(session) ? session : normalizeSession(session));
   const uniqueIds = new Set();
   for (const session of sessions) {
     if (uniqueIds.has(session.id)) fail('Hay sesiones con identificadores repetidos.');
     uniqueIds.add(session.id);
     if (!session.finishedAt) fail('Una sesión del historial debe tener fecha de finalización.');
   }
-  const activeSession = value.activeSession === null || value.activeSession === undefined ? null : normalizeSession(value.activeSession, true);
-  if (activeSession && (activeSession.finishedAt || uniqueIds.has(activeSession.id))) fail('La sesión activa no es válida.');
-  if (activeSession) {
-    const day = routine.days[activeSession.dayIndex];
-    if (!day) fail('La sesión activa no corresponde a ningún día de la rutina.');
-    const planned = day.exercises.filter(exercise => exercise.sets);
-    const matching = planned.length === activeSession.exercises.length && planned.every(exercise => activeSession.exercises.some(entry => entry.exerciseId === exercise.id && normalizedName(entry.name) === normalizedName(exercise.name)));
-    if (!planned.length || !matching) fail('Los ejercicios de la sesión activa no corresponden a la rutina. Termina la sesión antes de cambiar el plan.');
-  }
+  const activeSession = value.activeSession === null || value.activeSession === undefined ? null : normalizeActive(value.activeSession, routine);
+  if (activeSession && uniqueIds.has(activeSession.id)) fail('La sesión activa no es válida.');
   return {
     schemaVersion: 2,
     routine,
@@ -294,7 +308,6 @@ function normalizeState(value) {
     legacyProgress: array(value.legacyProgress || [], LIMITS.legacy, 'Los registros antiguos').map(record => normalizeLegacy(record)),
     profile: normalizeProfile(value.profile),
     selectedDay: Math.min(number(value.selectedDay === undefined ? 0 : value.selectedDay, 0, LIMITS.days - 1, 'El día seleccionado', true), routine.days.length - 1),
-    week: number(value.week === undefined ? 1 : value.week, 1, 1000, 'La semana', true),
     notes: string(value.notes, 10000, 'Las notas', '')
   };
 }
@@ -302,14 +315,14 @@ function normalizeState(value) {
 function emptyState(routine) {
   const clean = normalizeRoutine(routine);
   const today = (new Date().getDay() + 6) % 7;
-  return { schemaVersion: 2, routine: clean, sessions: [], activeSession: null, legacyProgress: [], profile: { displayName: '', handle: '' }, selectedDay: Math.min(today, clean.days.length - 1), week: 1, notes: '' };
+  return { schemaVersion: 2, routine: clean, sessions: [], activeSession: null, legacyProgress: [], profile: { displayName: '', handle: '' }, selectedDay: Math.min(today, clean.days.length - 1), notes: '' };
 }
 
 function parseJson(text) {
-  if (typeof text !== 'string' || new TextEncoder().encode(text).byteLength > LIMITS.bytes) fail('El archivo supera el límite de 10 MB.');
+  if (typeof text !== 'string' || tooBig(text)) fail('El archivo supera el límite de 10 MB.');
   let value;
   try { value = JSON.parse(text); } catch { fail('El archivo no contiene JSON válido.'); }
-  inspectJson(value);
+  inspectJson(value, false);
   return value;
 }
 
@@ -339,30 +352,47 @@ export function loadState(defaultRoutine, storage = globalThis.localStorage) {
     }
     return null;
   };
-  const saved = read(STORAGE_KEY);
-  if (saved !== null) {
+  /** What cannot be read is copied before anything new is written over it. */
+  const keepDamaged = raw => {
+    recovery = { raw, key: null };
     try {
-      const loaded = normalizeState(parseJson(saved));
-      const existingRecovery = findRecovery();
-      return { state: loaded, warnings: [...new Set(warnings)], ...(existingRecovery ? { recovery: existingRecovery } : {}) };
-    }
+      if (!storage || typeof storage.setItem !== 'function') throw new Error('Sin almacenamiento');
+      const base = `${STORAGE_KEY}-recovery`;
+      const existing = storage.getItem(base);
+      let key = base;
+      if (existing !== null && existing !== raw) {
+        key = `${base}-${Date.now()}`;
+        let suffix = 1;
+        while (storage.getItem(key) !== null) key = `${base}-${Date.now()}-${suffix++}`;
+      }
+      if (storage.getItem(key) === null) storage.setItem(key, raw);
+      recovery.key = key;
+      warnings.push('Se ha guardado una copia recuperable de los datos dañados en este dispositivo.');
+    } catch { warnings.push('No se pudo copiar la fuente dañada. Guarda una copia de recuperación antes de continuar.'); }
+  };
+  const saved = read(STORAGE_KEY), live = read(LIVE_KEY);
+  known.set(STORAGE_KEY, saved).set(LIVE_KEY, live);
+  if (saved !== null) {
+    let loaded = null;
+    try { loaded = normalizeState(parseJson(saved), false); }
     catch (error) {
       warnings.push(`No se pudo cargar la copia actual: ${error.message}`);
-      recovery = { raw: saved, key: null };
-      try {
-        if (!storage || typeof storage.setItem !== 'function') throw new Error('Sin almacenamiento');
-        const base = `${STORAGE_KEY}-recovery`;
-        const existing = storage.getItem(base);
-        let key = base;
-        if (existing !== null && existing !== saved) {
-          key = `${base}-${Date.now()}`;
-          let suffix = 1;
-          while (storage.getItem(key) !== null) key = `${base}-${Date.now()}-${suffix++}`;
+      if (live !== null) keepDamaged(live); // Without its plan it cannot go on, but its sets are not lost.
+      keepDamaged(saved);
+    }
+    if (loaded) {
+      if (live !== null) {
+        // It is newer than the one an earlier version kept with everything else. Once it is in the history it is over.
+        try {
+          const session = normalizeActive(parseJson(live), loaded.routine);
+          loaded.activeSession = loaded.sessions.some(({ id }) => id === session.id) ? null : session;
+        } catch (error) {
+          warnings.push(`No se pudo recuperar el entrenamiento en marcha: ${error.message}`);
+          keepDamaged(live);
         }
-        if (storage.getItem(key) === null) storage.setItem(key, saved);
-        recovery.key = key;
-        warnings.push('Se ha guardado una copia recuperable de los datos dañados en este dispositivo.');
-      } catch { warnings.push('No se pudo copiar la fuente dañada. Guarda una copia de recuperación antes de continuar.'); }
+      }
+      recovery ||= findRecovery();
+      return { state: loaded, warnings: [...new Set(warnings)], ...(recovery ? { recovery } : {}) };
     }
   }
   const custom = read('customRoutineData');
@@ -380,7 +410,6 @@ export function loadState(defaultRoutine, storage = globalThis.localStorage) {
         if (Number.isInteger(day) && day >= 0 && day < state.routine.days.length) state.selectedDay = day;
       }
       if (legacy.notes !== undefined) state.notes = string(legacy.notes, 10000, 'Las notas antiguas');
-      if (legacy.week !== undefined) state.week = number(Number(legacy.week), 1, 1000, 'La semana antigua', true);
       const progress = object(legacy.progress || {}, 'El progreso antiguo');
       for (const [exerciseId, entries] of Object.entries(progress)) {
         for (const entry of array(entries, LIMITS.legacy, 'Los registros antiguos')) {
@@ -397,11 +426,37 @@ export function loadState(defaultRoutine, storage = globalThis.localStorage) {
   return { state, warnings: [...new Set(warnings)], ...(recovery ? { recovery } : {}) };
 }
 
-export function saveState(state, storage = globalThis.localStorage) {
-  const clean = normalizeState(state);
+function write(storage, key, text) {
   if (!storage || typeof storage.setItem !== 'function') fail('El almacenamiento del dispositivo no está disponible. Exporta una copia de seguridad.');
-  try { storage.setItem(STORAGE_KEY, JSON.stringify(clean)); }
+  if (tooBig(text)) fail('Tus datos superan el límite de 10 MB. Exporta una copia de seguridad.');
+  try { storage.setItem(key, text); known.set(key, text); }
   catch { fail('No se pudo guardar el entrenamiento. Puede que el almacenamiento esté lleno; exporta una copia de seguridad.'); }
+}
+
+export function saveState(state, storage = globalThis.localStorage) {
+  const { activeSession, ...rest } = normalizeState(state, false);
+  // The history goes first: a finished workout is already there when it stops being the one in progress.
+  write(storage, STORAGE_KEY, JSON.stringify(rest));
+  if (activeSession) write(storage, LIVE_KEY, JSON.stringify(activeSession));
+  else try { storage.removeItem(LIVE_KEY); known.set(LIVE_KEY, null); } catch {} // If it stays, opening the app finds it in the history and lets it go.
+}
+
+/** Saves the workout in progress and nothing else. */
+export function saveSession(session, routine, storage = globalThis.localStorage) {
+  inspectJson(session, false);
+  write(storage, LIVE_KEY, JSON.stringify(normalizeActive(session, routine)));
+}
+
+/**
+ * Whether another window of the app has saved since this one last did: saving now would undo the other.
+ * If the data is gone altogether, what this window holds may be the only copy, and it must be able to save it.
+ */
+export function savedElsewhere(storage) {
+  try {
+    storage ??= globalThis.localStorage;
+    const saved = storage.getItem(STORAGE_KEY);
+    return saved !== null && (saved !== known.get(STORAGE_KEY) || storage.getItem(LIVE_KEY) !== known.get(LIVE_KEY));
+  } catch { return false; }
 }
 
 // Save the emptied history first. If old sources cannot all be removed, the
@@ -621,6 +676,12 @@ export function summarizeSession(session, priorSessions = [], legacyProgress = [
   return { volume, sets, exerciseCount, durationSeconds, records, recordCount: records.length };
 }
 
+/** How many workouts are nowhere but on this phone, once it is worth asking for a copy: three of them, and two weeks since the last one. */
+export function pendingBackup(sessions, last = null, now = Date.now()) {
+  const since = last ? new Date(last).getTime() : -Infinity, pending = sessions.filter(session => new Date(session.finishedAt).getTime() > since).length;
+  return pending >= 3 && now - since >= 14 * 86400000 ? pending : 0;
+}
+
 export function createExport(state, kind) {
   if (!['routine', 'progress', 'backup'].includes(kind)) fail('El tipo de exportación no es válido.');
   const clean = normalizeState(state);
@@ -673,14 +734,13 @@ function mergeLegacy(current, incoming) {
 export function importData(state, payload, mode = 'merge') {
   if (!['merge', 'replace'].includes(mode)) fail('El modo de importación no es válido.');
   const original = normalizeState(state);
-  const emptyDestination = !original.sessions.length && !original.legacyProgress.length && !original.activeSession && !original.notes && !original.profile.displayName && !original.profile.handle && original.week === 1;
+  const emptyDestination = !original.sessions.length && !original.legacyProgress.length && !original.activeSession && !original.notes && !original.profile.displayName && !original.profile.handle;
   const imported = typeof payload === 'string' ? parseJson(payload) : payload;
   inspectJson(imported);
   object(imported, 'El archivo');
   let kind;
   let data;
   let oldNotes;
-  let oldWeek;
   if (own(imported, 'days')) { kind = 'routine'; data = { routine: normalizeRoutine(imported) }; }
   else if (own(imported, 'progress') && !own(imported, 'app')) {
     const progress = object(imported.progress, 'El progreso antiguo');
@@ -694,7 +754,6 @@ export function importData(state, payload, mode = 'merge') {
       }
     }
     if (imported.notes !== undefined) oldNotes = string(imported.notes, 10000, 'Las notas antiguas importadas');
-    if (imported.week !== undefined) oldWeek = number(Number(imported.week), 1, 1000, 'La semana antigua importada', true);
     kind = 'progress';
     data = { sessions: [], legacyProgress, profile: { displayName: '', handle: '' } };
   }
@@ -725,14 +784,13 @@ export function importData(state, payload, mode = 'merge') {
       if (kind === 'backup') {
         if (!result.activeSession && data.activeSession && !result.sessions.some(session => session.id === data.activeSession.id)) result.activeSession = clone(data.activeSession);
         if (!result.notes) result.notes = data.notes;
-        if (emptyDestination) { result.week = data.week; result.selectedDay = data.selectedDay; }
+        if (emptyDestination) result.selectedDay = data.selectedDay;
       }
     }
   }
   // A completed imported session supersedes an active draft with the same ID.
   if (result.activeSession && result.sessions.some(session => session.id === result.activeSession.id)) result.activeSession = null;
   if (oldNotes !== undefined && (mode === 'replace' || !result.notes)) result.notes = oldNotes;
-  if (oldWeek !== undefined && (mode === 'replace' || result.week === 1)) result.week = oldWeek;
   result = normalizeState(result);
   return { state: result, summary: { kind, addedSessions: Math.max(0, result.sessions.length - original.sessions.length), addedLegacy: Math.max(0, result.legacyProgress.length - original.legacyProgress.length), routineUpdated: kind === 'routine' || kind === 'backup', mode } };
 }

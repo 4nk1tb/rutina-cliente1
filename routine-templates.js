@@ -136,10 +136,16 @@ export const ROUTINE_TEMPLATES = [
   {
     id: 'push-pull-legs',
     name: 'Empuje, tirón y pierna',
-    description: 'Un día empujas, otro tiras y otro trabajas la pierna.',
+    description: 'Un día pecho y hombros, otro espalda y otro pierna.',
     options: [
       option('push-pull-legs', 3, 'Empuje, tirón y pierna', [[`Empuje · ${PUSH}`, pushA], [`Tirón · ${PULL}`, pullA], [`Pierna · ${LEGS}`, lowerA]]),
       option('push-pull-legs', 6, 'Empuje, tirón y pierna', [[`Empuje A · ${PUSH}`, pushA], [`Tirón A · ${PULL}`, pullA], [`Pierna A · ${LEGS}`, lowerA], [`Empuje B · ${PUSH}`, pushB], [`Tirón B · ${PULL}`, pullB], [`Pierna B · ${LEGS}`, lowerB]]),
     ],
   },
 ];
+
+/** The plan for someone who can go so many days a week. No day is tied to a weekday, so with five the six take turns. */
+export function planFor(days) {
+  const id = days < 4 ? 'full-body' : days < 5 ? 'upper-lower' : 'push-pull-legs', template = ROUTINE_TEMPLATES.find(item => item.id === id);
+  return { ...template, routine: template.options.find(option => option.days >= days).routine };
+}

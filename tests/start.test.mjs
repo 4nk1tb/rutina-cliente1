@@ -40,7 +40,10 @@ const workout = (id, at, done, extra = {}) => ({
 const hour = 36e5, yesterday = Date.now() - 24 * hour;
 const past = { ...workout('past', yesterday, true), finishedAt: new Date(yesterday + hour).toISOString() };
 
-test('the app opens for someone new', async () => { await start({}); });
+test('the app opens for someone new, and saves nothing for them until they choose', async () => {
+  const values = await start({});
+  assert.deepEqual([...values.keys()].filter(key => key !== 'repite-theme'), ['repite-onboarding-v1'], 'only that the question has been asked');
+});
 
 test('the app opens with saved workouts', async () => {
   await start({ 'gym-log-v2': JSON.stringify({ ...state, sessions: [past] }) });
@@ -50,7 +53,7 @@ test('the app opens again in the middle of a workout, resting or not', async () 
   for (const restEndsAt of [null, Date.now() + 9e4, Date.now() - 9e4]) {
     const active = workout('now', Date.now() - hour / 2, false, { restEndsAt: restEndsAt && new Date(restEndsAt).toISOString(), restName: 'Press' });
     const values = await start({ 'gym-log-v2': JSON.stringify({ ...state, sessions: [past], activeSession: active }) });
-    assert.equal(JSON.parse(values.get('gym-log-v2')).activeSession.id, 'now', 'and the workout is still there');
+    assert.equal(loadState(defaultRoutineData, { getItem: key => values.get(key) ?? null, setItem() {} }).state.activeSession.id, 'now', 'and the workout is still there');
   }
 });
 

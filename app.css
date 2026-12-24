@@ -144,6 +144,9 @@ em { font-family: var(--display); font-style: italic; font-weight: 500; font-var
 .sr-only { position: absolute !important; width: 1px !important; height: 1px !important; margin: -1px !important; padding: 0 !important; overflow: hidden !important; clip: rect(0, 0, 0, 0) !important; clip-path: inset(50%) !important; white-space: nowrap !important; border: 0 !important; }
 :focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
 input:focus-visible, textarea:focus-visible, select:focus-visible { outline-offset: 1px; }
+/* What reaches the edge of its card keeps the ring inside: the card would cut it. */
+:is(.exercise-toggle, .row-btn, .fold > summary, .routine-day > summary):focus-visible { outline-offset: -3px; }
+:is(.fold, .routine-day) > summary { border-radius: var(--r-card); }
 h1:focus-visible, h2:focus-visible, .main:focus-visible { outline: none; }
 ::selection { background: var(--accent); color: var(--accent-ink); }
 .danger-text { color: var(--danger); }
@@ -269,7 +272,7 @@ svg.icon { display: inline-block; width: 20px; height: 20px; vertical-align: mid
 .exercise-list { display: grid; gap: 10px; }
 .exercise-card { overflow: clip; }
 .exercise-heading { margin: 0; font-size: inherit; line-height: inherit; letter-spacing: 0; }
-.exercise-toggle { display: grid; grid-template-columns: 34px minmax(0, 1fr) 22px; align-items: center; gap: 13px; width: 100%; min-height: 70px; padding: 13px 16px 13px 14px; border: 0; border-radius: inherit; background: transparent; text-align: left; }
+.exercise-toggle { display: grid; grid-template-columns: 34px minmax(0, 1fr) 22px; align-items: center; gap: 13px; width: 100%; min-height: 70px; padding: 13px 16px 13px 14px; border: 0; border-radius: var(--r-card); background: transparent; text-align: left; }
 .exercise-status { --progress: 0; position: relative; display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; background: var(--lift); color: var(--ink-2); font-size: 14px; font-weight: 700; font-variant-numeric: tabular-nums; }
 .exercise-status::before { content: ""; position: absolute; inset: 0; border-radius: 50%; padding: 2.5px; background: conic-gradient(var(--done) calc(var(--progress) * 360deg), transparent 0); -webkit-mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0); mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0); }
 .exercise-card.is-complete .exercise-status { background: var(--done-fill); color: var(--done-ink); }
@@ -288,9 +291,15 @@ svg.icon { display: inline-block; width: 20px; height: 20px; vertical-align: mid
 .exercise-goal b { color: var(--ink); font-weight: 700; }
 .previous-set { margin-bottom: 12px; color: var(--ink-2); font-size: 13px; font-variant-numeric: tabular-nums; }
 .previous-set b { color: var(--ink); font-weight: 650; }
+/* Last time was full: the next weight, said once and already written in the sets. */
+.raise { display: flex; gap: 10px; margin: 0 0 14px; padding: 11px 14px 11px 12px; border-radius: var(--r-cell); background: var(--accent-soft); color: var(--ink-2); font-size: 13px; line-height: 1.5; }
+.raise b { color: var(--ink); font-weight: 700; }
+.raise .icon { flex-shrink: 0; width: 18px; height: 18px; margin-top: 1px; color: var(--accent-text); stroke-width: 2.2; }
 .exercise-note { display: flex; gap: 9px; margin-top: 14px; color: var(--ink-2); font-size: 13px; line-height: 1.55; }
 .exercise-note .icon { width: 17px; height: 17px; margin-top: 2px; color: var(--ink-3); }
 .exercise-goal button { display: inline-flex; align-items: center; gap: 5px; margin: -13px -11px; padding: 13px 11px; border: 0; background: none; color: inherit; font-weight: inherit; }
+.exercise-goal button:focus-visible { outline: none; } /* It is bigger than the pill it is in, for the finger: the ring goes on the pill. */
+.exercise-goal li:has(button:focus-visible) { outline: 2px solid var(--focus); outline-offset: -1px; }
 .exercise-goal .icon { width: 15px; height: 15px; color: var(--ink-3); }
 .note-item { display: grid; grid-template-columns: 34px minmax(0, 1fr); gap: 13px; padding: 14px 16px 15px 14px; }
 .note-item .icon { width: 18px; height: 18px; }
@@ -318,6 +327,7 @@ svg.icon { display: inline-block; width: 20px; height: 20px; vertical-align: mid
 .set-row.is-done .set-index { color: var(--done); }
 .set-footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin-top: 12px; }
 .set-footer > .mini-btn { padding-inline: 12px; white-space: nowrap; }
+.set-footer > .mini-btn.wide { flex: 1 1 100%; }
 .stepper { display: inline-flex; align-items: center; gap: 2px; padding: 3px; border: 1px solid var(--line); border-radius: var(--r-pill); }
 .stepper > span { min-width: 58px; color: var(--ink-2); font-size: 13px; font-weight: 600; text-align: center; font-variant-numeric: tabular-nums; }
 .mini-btn { min-height: 44px; padding: 8px 15px; border-color: var(--line); background: transparent; color: var(--ink-2); font-size: 13px; font-weight: 600; }
@@ -414,6 +424,7 @@ svg.icon { display: inline-block; width: 20px; height: 20px; vertical-align: mid
 .stats-row > .stat { padding: 14px 12px; border: 1px solid var(--line); border-radius: 20px; background: var(--lift); }
 .stats-row .stat-value { font-size: 20px; white-space: nowrap; }
 .stats-row:has(> :nth-child(2)):not(:has(> :nth-child(3))) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.stats-row:has(> :only-child) { grid-template-columns: minmax(0, 1fr); }
 .week-panel { margin-top: 12px; }
 .week-panel .btn { margin-top: 18px; }
 .week-strip { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; margin-top: 16px; }
@@ -524,6 +535,12 @@ body:not([data-scrolled]) .detail-head > .session-glass { visibility: hidden; }
 .template-option h3 { margin-bottom: 4px; font-size: 16px; letter-spacing: -.02em; }
 .template-option .button-row { gap: 8px; margin-top: 12px; }
 .sheet-rows { margin-top: 14px; }
+.steps { margin: 0; padding: 0; list-style: none; }
+.steps small .icon { width: 17px; height: 17px; margin-top: -3px; color: var(--ink); }
+/* The plan for the days chosen: the one line that changes its height is reserved, so the buttons do not move under the finger. */
+#first-plan { min-height: 128px; margin: 14px 0 12px; }
+#first-plan .caption + .caption { margin-top: 6px; color: var(--ink); }
+.row-btn.saved > .icon:first-child { background: var(--done-soft); color: var(--done); }
 
 /* Settings read like the iPhone's own. */
 .settings-grid { display: grid; gap: 12px; }
@@ -581,7 +598,7 @@ body:not([data-scrolled]) .detail-head > .session-glass { visibility: hidden; }
 .sheet-grabber::after { content: ""; width: 38px; height: 5px; border-radius: 3px; background: var(--line-strong); }
 .dialog-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; margin-bottom: 18px; }
 /* The title and the cross stay while the sheet scrolls under them. */
-:is(.app-dialog, .share-dialog):not(.guide-dialog, [data-cramped]) > .dialog-header { position: sticky; z-index: 3; top: 16px; margin: 0 -20px 8px; padding: 0 20px 10px; background: linear-gradient(var(--solid) calc(100% - 10px), transparent); }
+:is(.app-dialog, .share-dialog):not([data-cramped]) > .dialog-header { position: sticky; z-index: 3; top: 16px; margin: 0 -20px 8px; padding: 0 20px 10px; background: linear-gradient(var(--solid) calc(100% - 10px), transparent); }
 .dialog-header > div { min-width: 0; }
 .dialog-header .eyebrow:empty { display: none; }
 .dialog-header h2 { font-size: 26px; line-height: 1.14; letter-spacing: -.04em; text-wrap: balance; overflow-wrap: anywhere; }
@@ -593,6 +610,7 @@ dialog[data-cramped] .dialog-footer { position: static; }
 .dialog-footer .btn.primary, .dialog-footer .btn.danger { order: -1; min-height: 56px; font-size: 16px; }
 #dialog-body > p { color: var(--ink-2); line-height: 1.6; }
 #dialog-body > p + p { margin-top: 10px; }
+#dialog-body > p + .form-stack { margin-top: 18px; }
 #dialog-body .stats-row { margin: 16px 0; }
 #dialog-body > :first-child { margin-top: 0; }
 #dialog-body .row-btn { margin: 0 -8px; width: calc(100% + 16px); }
@@ -601,7 +619,7 @@ dialog[data-cramped] .dialog-footer { position: static; }
 .glossary { display: grid; margin: 0 0 14px; }
 .glossary dt { font-size: 15px; font-weight: 700; }
 .glossary dd { margin: 3px 0 18px; color: var(--ink-2); line-height: 1.6; }
-.record-list { display: grid; gap: 8px; margin: 0 0 16px; padding: 0; list-style: none; }
+.record-list { display: grid; gap: 8px; margin: 16px 0; padding: 0; list-style: none; }
 .record-list li { display: flex; align-items: center; gap: 12px; padding: 11px 14px; border-radius: var(--r-cell); background: var(--accent-soft); }
 .record-list span { display: grid; gap: 1px; min-width: 0; }
 .record-list b { font-size: 14px; font-weight: 650; line-height: 1.35; }
@@ -638,6 +656,10 @@ body[data-typing] :is(.dock, .bottom-nav, .floor-veil) { visibility: hidden; }
 @media (max-width: 374px) {
   :root { --gutter: max(13px, env(safe-area-inset-left, 0px), env(safe-area-inset-right, 0px)); }
   h1 { font-size: 30px; }
+  .dialog-header h2 { font-size: 21px; }
+  #first-plan { min-height: 112px; margin: 10px 0 8px; padding: 12px 14px; }
+  .exercise-goal > li { padding-inline: 10px; font-size: 12px; }
+  .exercise-goal button { margin: -14px -10px; padding: 14px 10px; }
   .day-tabs { gap: 2px; }
   .day-tab { min-width: 40px; }
   .set-labels, .set-row { grid-template-columns: 20px minmax(0, 1fr) minmax(0, 1fr) 52px; gap: 6px; }

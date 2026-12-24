@@ -1,6 +1,7 @@
 import { defaultRoutineData } from './default-routine.js';
-import { loadState, saveState, localDate, normalizeRoutine, getExerciseHistory, summarizeSession, marksBefore, createExport, importData, clearHistory, createDraftSets, suggestNextSet, markSetEdited, compareExerciseProgress, compareSoFar, getPreviousExercise, estimateRM } from './data.js';
-import { ROUTINE_TEMPLATES } from './routine-templates.js';
+import { loadState, saveState, saveSession, savedElsewhere, localDate, normalizeRoutine, getExerciseHistory, summarizeSession, marksBefore, createExport, importData, pendingBackup, clearHistory, createDraftSets, suggestNextSet, markSetEdited, compareExerciseProgress, compareSoFar, getPreviousExercise, estimateRM } from './data.js';
+import { ROUTINE_TEMPLATES, planFor } from './routine-templates.js';
+import { muscleOf, substitutes } from './exercises.js';
 import { renderShareCard, saveCanvas, downloadCanvas, copyCanvas, shareCanvas, isAppleMobile } from './share.js';
 import { createMotion } from './motion.js';
 import { createAlarm, describe } from './alarm.js';
@@ -8,8 +9,8 @@ import { createPush, describePush } from './push.js';
 import { createDock } from './dock.js';
 import { createChart, sparkline } from './chart.js';
 import { createOnboarding } from './onboarding.js';
-import { shouldShowOnboarding } from './onboarding-state.js';
-import { WEEK_HINTS, currentExercise, dayParts, dayTab, effortText, estimateMinutes, goalText, isRestDay, joinDay, nextSet, placeInWeek, plannedSets, plural, repsText, restShort, restText, sentence, splitDay, suggestDay, trainableExercises, upcoming, weekdayName, weekdayOf } from './plan.js';
+import { markOnboardingSeen, shouldShowOnboarding } from './onboarding-state.js';
+import { currentExercise, dayParts, dayTab, effortText, estimateMinutes, goalText, isRestDay, joinDay, nextSet, nextWeight, placeInWeek, plannedSets, plural, repsText, restShort, restText, sentence, splitDay, suggestDay, trainableExercises, upcoming, weekdayName, weekdayOf } from './plan.js';
 import { $, $$, dateLabel, durationLabel, esc, icon, inField, kilos, muscleLabels, num, setText, timeLabel, typed, uid } from './ui.js';
 
 const TITLE = document.title;
@@ -23,11 +24,12 @@ const alarm = createAlarm();
 const push = createPush({ covered: () => { const { enabled, sound } = alarm.status(); return enabled && sound === 'ready'; } });
 const dock = createDock($('#dock'), motion);
 
+const starter = planFor(3).routine; // Until someone chooses.
 let state;
 let warnings = [];
 let storageRecovery = null;
-try { ({ state, warnings, recovery: storageRecovery } = loadState(defaultRoutineData)); }
-catch { state = { schemaVersion: 2, routine: structuredClone(defaultRoutineData), sessions: [], activeSession: null, legacyProgress: [], profile: { displayName: '', handle: '' }, selectedDay: 0, week: 1, notes: '' }; warnings.push('No se pudo abrir la memoria de este navegador. Guarda una copia de tus datos antes de cerrar.'); }
+try { ({ state, warnings, recovery: storageRecovery } = loadState(starter)); }
+catch { state = { schemaVersion: 2, routine: structuredClone(starter), sessions: [], activeSession: null, legacyProgress: [], profile: { displayName: '', handle: '' }, selectedDay: 0, notes: '' }; warnings.push('No se pudo abrir la memoria de este navegador. Guarda una copia de tus datos antes de cerrar.'); }
 // Adopt the explicit weight convention of known exercises in the original plan.
 // Completed and active sessions retain the convention captured when recorded.
 if (!state.activeSession) {
@@ -63,6 +65,9 @@ let share = null; // The session and the look of the image being made.
 let shareRender = Promise.resolve();
 let shareRevision = 0;
 const invalidSetDrafts = new WeakMap();
+/** What the history says about today's exercises. It cannot change while training, so it is read once and not at every tap. */
+const remembered = new Map();
+const remember = (key, read) => { if (!remembered.has(key)) remembered.set(key, read()); return remembered.get(key); };
 const shareButtons = ['share-native', 'share-download', 'share-copy', 'share-file-download'];
 
 const recordKey = exercise => JSON.stringify([plain(exercise.name).replace(/\s+/g, ' '), exercise.weightMode || 'total']);
@@ -78,17 +83,34 @@ function toast(message, tone = '') {
   node.className = `toast visible ${tone}`;
   toastTimeout = setTimeout(() => node.classList.remove('visible'), 4000);
 }
+/** Repite can be open twice in a browser. The window that was left behind starts again with what the other one saved. */
+function catchUp() { if (!savedElsewhere()) return false; location.reload(); return true; }
+/** Every change goes through one of these two: it is saved, or it has not happened. */
 function commit(change) {
-  const previous = structuredClone(state);
+  if (catchUp()) return false;
+  // Saved workouts and old marks are never edited, so the way back only needs to know which ones there were.
+  const { sessions, legacyProgress, ...rest } = state, previous = { ...structuredClone(rest), sessions: [...sessions], legacyProgress: [...legacyProgress] };
+  remembered.clear();
   try { change(state); saveState(state); return true; }
-  catch (error) { state = previous; toast(error.message || 'No se pudo guardar. Haz una copia de tus datos en Perfil.', 'error'); return false; }
+  catch (error) { state = previous; notSaved(error); return false; }
 }
+/** For what only touches the workout in progress: a set, a rest, a note. The history is not written again. */
+function commitSession(change) {
+  if (catchUp()) return false;
+  const previous = structuredClone(state.activeSession);
+  try { change(state.activeSession); saveSession(state.activeSession, state.routine); return true; }
+  catch (error) { state.activeSession = previous; notSaved(error); return false; }
+}
+const notSaved = error => toast(error.message || 'No se pudo guardar. Haz una copia de tus datos en Perfil.', 'error');
 function recordOwner(session, record) {
   const value = record.type === 'weight' ? record.weight : record.estimatedRM;
   return session?.exercises.find(exercise => recordKey(exercise) === recordKey(record) && exercise.sets.some(set => set.done && (record.type === 'weight' ? set.weight : estimateRM(set.weight, set.reps)) === value))?.exerciseId;
 }
 const recordOf = (session, summary, entry) => summary.records.find(record => recordKey(record) === recordKey(entry) && recordOwner(session, record) === entry.exerciseId);
-function sessionSummary(session, source = state) { return summarizeSession(session, source.sessions, source.legacyProgress); }
+function sessionSummary(session, source = state) {
+  const read = () => marksBefore([session], source.sessions, source.legacyProgress).get(session);
+  return summarizeSession(session, [], [], source === state && session.id === state.activeSession?.id ? remember('marks', read) : read());
+}
 const bestOf = sets => sets.reduce((best, set) => !best || set.weight > best.weight || (set.weight === best.weight && set.reps > best.reps) ? set : best, null);
 const doneSets = entry => entry?.sets.filter(set => set.done) || [];
 const completedSets = session => session?.exercises.flatMap(doneSets) || [];
@@ -221,7 +243,7 @@ function dayTabs() {
   return `<div class="day-tabs ${dated ? '' : 'named'}" role="group" aria-label="Días de tu plan"><span class="day-pill" aria-hidden="true"></span>${state.routine.days.map((day, index) => {
     const active = index === state.selectedDay, live = state.activeSession?.dayIndex === index, trained = !isRestDay(day) && Boolean(savedFrom(day, weekDate(0), 7));
     const date = dayDate(day), isToday = date ? localDate(date) === today : !dated && index === next;
-    const mark = live ? 'En marcha' : trained ? 'Hecho' : isRestDay(day) ? 'Descanso' : plural(trainableExercises(day).length, 'ejercicio', 'ejercicios');
+    const mark = live ? 'En marcha' : trained ? 'Hecho' : isUnfinished(day) ? 'Vacío' : isRestDay(day) ? 'Descanso' : plural(trainableExercises(day).length, 'ejercicio', 'ejercicios');
     const spoken = `${date ? dateLabel(date.toISOString(), { weekday: 'long', month: 'long' }) : ''} ${dayParts(day.title).name}, ${mark.toLowerCase()}`;
     return `<button class="day-tab ${active ? 'active' : ''} ${isToday ? 'today' : ''} ${trained ? 'trained' : ''} ${live ? 'live' : ''}" data-action="select-day" data-day="${index}" aria-pressed="${active}" aria-label="${esc(spoken.trim())}"><span class="day-abbr">${esc(dayTab(day.title))}</span><span class="day-label">${dated ? trained && !live ? icon('check') : date ? date.getDate() : '·' : mark}</span></button>`;
   }).join('')}</div>`;
@@ -281,11 +303,7 @@ function planPage(day, mode) {
   }
   const notes = String(state.notes || '').trim();
   const again = mode === 'done' && !state.activeSession ? '<div class="quiet-row"><button class="btn subtle" data-action="start-session">Repetir este entrenamiento</button></div>' : '';
-  return `${dayTabs()}<div class="day-view">${head}${body}${again}<div class="folds">${weekFold()}${fold('notes', 'note', 'Mis notas', notes ? esc(notes.slice(0, 26)) + (notes.length > 26 ? '…' : '') : 'Vacías', notesField('Lo que quieras recordar de tu entrenamiento', state.notes))}</div></div>`;
-}
-function weekFold() {
-  const week = Math.min(6, Math.max(1, Number(state.week) || 1)), original = state.routine.name === defaultRoutineData.name;
-  return fold('week', 'calendar', 'Semana del plan', `${week} de 6`, `<label class="field compact"><span class="sr-only">Semana en la que estás</span><select id="plan-week">${[1, 2, 3, 4, 5, 6].map(value => `<option value="${value}" ${value === week ? 'selected' : ''}>Semana ${value}</option>`).join('')}</select></label><p class="caption" id="week-hint">${original ? WEEK_HINTS[week] : 'Marca en qué semana vas.'}</p>`);
+  return `${dayTabs()}<div class="day-view">${head}${body}${again}<div class="folds">${fold('notes', 'note', 'Mis notas', notes ? esc(notes.slice(0, 26)) + (notes.length > 26 ? '…' : '') : 'Vacías', notesField('Lo que quieras recordar de tu entrenamiento', state.notes))}</div></div>`;
 }
 const notesField = (placeholder, value) => `<label class="field"><span class="sr-only">Notas</span><textarea id="session-notes" placeholder="${placeholder}" maxlength="5000">${esc(value)}</textarea></label>`;
 function livePage(day) {
@@ -301,7 +319,7 @@ function renderTrain() {
   const strip = $('.day-tabs')?.scrollLeft || 0, day = currentDay(), mode = dayMode(day);
   if (mode === 'live' && !entryOf(state.activeSession, { id: openExercise })) openExercise = currentExercise(state.activeSession);
   $('#train-page').innerHTML = mode === 'live' ? livePage(day) : planPage(day, mode);
-  if (mode === 'live') day.exercises.forEach((exercise, index) => restoreDrafts(exercise, index));
+  if (mode === 'live') shownExercises().forEach(restoreDrafts);
   const tabs = $('.day-tabs'), active = $('.day-tab.active', tabs);
   tabs.scrollLeft = strip;
   if (active) {
@@ -315,13 +333,24 @@ function renderTrain() {
 // ---- Entrenar: exercises ----
 
 const entryOf = (session, exercise) => session?.exercises.find(entry => entry.exerciseId === exercise.id) || null;
-const lastExercise = exercise => getPreviousExercise(state, exercise.name, exercise.weightMode || 'total', state.activeSession?.startedAt, state.activeSession?.id);
+const slotOf = entry => entry.slot ?? entry.exerciseId; // The exercise of the plan it stands for.
+/** The exercises of a day. What was changed only for one workout is in its place, with the goals of the plan. */
+function exercisesOf(day, session) {
+  if (!session?.exercises.some(entry => entry.slot)) return day.exercises;
+  return day.exercises.flatMap(exercise => {
+    const entries = session.exercises.filter(entry => slotOf(entry) === exercise.id);
+    return entries.length ? entries.map(({ slot, exerciseId, name, weightMode, muscleGroup }) => slot ? { ...exercise, id: exerciseId, name, weightMode, muscleGroup, note: '', instead: exercise.name } : exercise) : exercise;
+  });
+}
+const shownExercises = () => { const day = currentDay(); return exercisesOf(day, isCurrentActive() ? state.activeSession : savedSession(day)); };
+const exerciseAt = index => shownExercises()[index];
+const lastExercise = exercise => remember(recordKey(exercise), () => getPreviousExercise(state, exercise.name, exercise.weightMode || 'total', state.activeSession?.startedAt, state.activeSession?.id));
 const cardAt = index => $(`#train-page .exercise-card[data-exercise-index="${index}"]`);
-const indexOf = id => currentDay().exercises.findIndex(exercise => exercise.id === id);
+const indexOf = id => shownExercises().findIndex(exercise => exercise.id === id);
 
 function cards(day, mode, session) {
   let number = 0;
-  return day.exercises.map((exercise, index) => {
+  return exercisesOf(day, session).map((exercise, index) => {
     if (!exercise.sets) return `<article class="exercise-card is-note" data-exercise-index="${index}"><div class="note-item"><span class="exercise-status">${icon('note')}</span><div class="exercise-copy"><h2 class="exercise-name">${esc(exercise.name)}</h2>${exercise.note ? `<p class="exercise-meta">${esc(exercise.note)}</p>` : ''}</div></div></article>`;
     number++;
     const open = openExercise === exercise.id, look = cardLook(exercise, mode, session, number);
@@ -348,41 +377,49 @@ function goals(exercise, live) {
   const effort = effortText(exercise.rir), reps = live && exercise.reps ? repsText(exercise.reps) : '', goal = reps && effort ? `${reps}, ${effort.replace(/ repetici(ón|ones)/, '')}` : sentence(effort);
   return `<ul class="exercise-goal">${goal ? `<li><button data-action="glossary" aria-label="${esc(goal)}. ¿Qué significa?">${esc(goal)} ${icon('help')}</button></li>` : reps ? `<li>${esc(reps)}</li>` : ''}${live ? '' : `<li>Descanso ${restText(restSeconds(exercise))}</li>`}</ul>`;
 }
+function raiseHTML(exercise) {
+  const previous = lastExercise(exercise), next = nextWeight(exercise, previous);
+  return next ? `<p class="raise">${icon('up')}<span><b>Toca subir a ${kilos(next.weight)}\u00a0${weightUnit(exercise)}.</b> Llegaste a ${next.reached} repeticiones${previous.sets.length > 1 ? ' en todas las series' : ''}.</span></p>` : '';
+}
 const noteHTML = exercise => exercise.note ? `<p class="exercise-note">${icon('note')}<span>${esc(exercise.note)}</span></p>` : '';
 function planBody(exercise, mode, session) {
   const today = mode === 'done' ? doneSets(entryOf(session, exercise)) : [], previous = today.length ? today : lastExercise(exercise)?.sets || [];
   const rows = previous.length ? previous.map(setText) : Array.from({ length: exercise.sets }, () => repsText(exercise.reps));
-  return `${goals(exercise, false)}<p class="previous-set">${today.length ? isFromToday(session) ? 'Lo que has hecho hoy' : 'Lo que hiciste ese día' : previous.length ? 'Lo que hiciste la última vez' : 'Lo que toca'}${exercise.weightMode === 'perDumbbell' && previous.length ? ' · kg por mancuerna' : ''}</p><div class="set-table plain">${rows.map((text, index) => `<div class="set-row"><span>Serie ${index + 1}</span><b>${esc(text)}</b></div>`).join('')}</div>${noteHTML(exercise)}`;
+  return `${goals(exercise, false)}<p class="previous-set">${today.length ? isFromToday(session) ? 'Lo que has hecho hoy' : 'Lo que hiciste ese día' : previous.length ? 'Lo que hiciste la última vez' : 'Lo que toca'}${exercise.weightMode === 'perDumbbell' && previous.length ? ' · kg por mancuerna' : ''}</p>${mode === 'ready' ? raiseHTML(exercise) : ''}<div class="set-table plain">${rows.map((text, index) => `<div class="set-row"><span>Serie ${index + 1}</span><b>${esc(text)}</b></div>`).join('')}</div>${noteHTML(exercise)}`;
 }
 function liveBody(exercise, index) {
   const session = state.activeSession, entry = entryOf(session, exercise);
   if (!entry) return `<p class="previous-set">Este ejercicio no estaba en tu plan al empezar.</p>${noteHTML(exercise)}`;
   const previous = lastExercise(exercise)?.sets || [], waiting = entry.sets.findIndex(set => !set.done);
-  return `${goals(exercise, true)}${previous.length ? `<p class="previous-set">La última vez: <b>${previous.map(setText).join(', ')}</b></p>` : ''}
+  return `${goals(exercise, true)}${exercise.instead ? `<p class="previous-set">Hoy, en lugar de <b>${esc(exercise.instead)}</b></p>` : ''}${previous.length ? `<p class="previous-set">La última vez: <b>${previous.map(setText).join(', ')}</b></p>` : ''}${raiseHTML(exercise)}
     <div class="set-table"><div class="set-labels" aria-hidden="true"><span></span><span>${exercise.weightMode === 'perDumbbell' ? 'Kg por mancuerna' : 'Peso (kg)'}</span><span>Repeticiones</span><span></span></div>
     ${entry.sets.map((set, at) => `<div class="set-row ${set.done ? 'is-done' : at === waiting ? 'is-next' : ''}" data-set-index="${at}"><span class="set-index">${at + 1}</span>
       <label class="set-input"><span class="sr-only">Peso (${weightUnit(exercise)}) de la serie ${at + 1} de ${esc(exercise.name)}</span><input type="text" inputmode="decimal" autocomplete="off" maxlength="8" placeholder="kg" value="${inField(set.weight)}" data-field="weight"></label>
       <label class="set-input"><span class="sr-only">Repeticiones de la serie ${at + 1} de ${esc(exercise.name)}</span><input type="text" inputmode="numeric" autocomplete="off" maxlength="4" placeholder="${esc(exercise.reps || 'reps')}" value="${inField(set.reps)}" data-field="reps"></label>
       <button class="set-complete" data-action="complete-set" aria-label="${set.done ? 'Desmarcar' : 'Completar'} serie ${at + 1} de ${esc(exercise.name)}" aria-pressed="${set.done}">${icon('check')}</button></div>`).join('')}</div>
     <div class="exercise-facts">${facts(exercise, entry)}</div>
-    <div class="set-footer"><div class="stepper" role="group" aria-label="Series de ${esc(exercise.name)}"><button class="mini-btn" data-action="remove-set" aria-label="Quitar la última serie" ${entry.sets.length < 2 ? 'disabled' : ''}>${icon('minus')}</button><span>${plural(entry.sets.length, 'serie', 'series')}</span><button class="mini-btn" data-action="add-set" aria-label="Añadir una serie">${icon('plus')}</button></div><button class="mini-btn" data-action="manual-rest">${icon('clock')} Descansar ${timeLabel(restSeconds(exercise))}</button></div>${noteHTML(exercise)}`;
+    <div class="set-footer"><div class="stepper" role="group" aria-label="Series de ${esc(exercise.name)}"><button class="mini-btn" data-action="remove-set" aria-label="Quitar la última serie" ${entry.sets.length < 2 ? 'disabled' : ''}>${icon('minus')}</button><span>${plural(entry.sets.length, 'serie', 'series')}</span><button class="mini-btn" data-action="add-set" aria-label="Añadir una serie">${icon('plus')}</button></div><button class="mini-btn" data-action="manual-rest">${icon('clock')} Descansar ${timeLabel(restSeconds(exercise))}</button>${waiting < 0 ? '' : `<button class="mini-btn wide" data-action="swap-exercise">${icon('swap')} Cambiar por otro ejercicio</button>`}</div>${noteHTML(exercise)}`;
 }
 function facts(exercise, entry) {
   if (!doneSets(entry).length) return '';
   const record = recordOf(state.activeSession, sessionSummary(state.activeSession), entry);
   return comparisonHTML(compareSoFar(entry, lastExercise(exercise)), 'training-comparison') + (record ? `<span class="record-tag live-record">${icon('trophy')} ${recordText(record)}</span>` : '');
 }
-function comparisonTitle({ kind, delta }, when) {
-  const more = delta > 0 ? 'más' : 'menos', size = Math.abs(delta);
-  return kind === 'baseline' ? 'Es tu primera vez: ya tienes con qué comparar'
-    : kind === 'same' ? `Igual que ${when}`
-    : kind === 'reps' ? `${size === 1 ? '1 repetición' : `${num(size, 0)} repeticiones`} ${more} que ${when}`
-    : kind === 'weight' ? `${kilos(size)} kg ${more} que ${when}` : `Distinto peso y repeticiones que ${when}`;
+function comparisonTitle({ kind, current, previous }, when) {
+  if (kind === 'baseline') return 'Es tu primera vez: ya tienes con qué comparar';
+  if (kind === 'same') return `Igual que ${when}`;
+  const weight = current.weight - previous.weight, reps = current.reps - previous.reps, more = size => size > 0 ? 'más' : 'menos';
+  const kg = `${kilos(Math.abs(weight))} kg`, times = plural(Math.abs(reps), 'repetición', 'repeticiones');
+  return kind === 'reps' ? `${times} ${more(reps)} que ${when}`
+    : kind === 'weight' ? `${kg} ${more(weight)} que ${when}`
+    : more(weight) === more(reps) ? `${kg} y ${times} ${more(reps)} que ${when}` : `${kg} ${more(weight)} que ${when}, con ${times} ${more(reps)}`;
 }
+/** More weight for fewer repetitions is neither better nor worse, and it says so without colour. */
+const isBetter = ({ kind, delta, current, previous }) => kind === 'mixed' ? current.weight > previous.weight && current.reps > previous.reps : delta > 0;
 function comparisonHTML(comparison, look, when = 'la última vez') {
   if (!comparison) return '';
-  const { delta, current, previous } = comparison;
-  return `<div class="progress-comparison ${delta > 0 ? 'is-improvement' : ''} ${look}"><strong>${comparisonTitle(comparison, when)}</strong><span>Tu mejor serie: ${previous ? `antes ${setText(previous)}, ahora ${setText(current)}` : setText(current)}</span></div>`;
+  const { current, previous } = comparison;
+  return `<div class="progress-comparison ${isBetter(comparison) ? 'is-improvement' : ''} ${look}"><strong>${comparisonTitle(comparison, when)}</strong><span>Tu mejor serie: ${previous ? `antes ${setText(previous)}, ahora ${setText(current)}` : setText(current)}</span></div>`;
 }
 function restoreDrafts(exercise, index) {
   entryOf(state.activeSession, exercise)?.sets.forEach((set, at) => {
@@ -395,7 +432,7 @@ function restoreDrafts(exercise, index) {
 const fieldAt = (index, at, field) => $(`[data-set-index="${at}"] [data-field="${field}"]`, cardAt(index) || document.createElement('i'));
 /** Draws one card again without touching the rest of the page, so whatever is moving keeps moving. */
 function refreshCard(index) {
-  const card = cardAt(index), exercise = currentDay().exercises[index], look = cardLook(exercise, 'live', state.activeSession, card.dataset.number);
+  const card = cardAt(index), exercise = exerciseAt(index), look = cardLook(exercise, 'live', state.activeSession, card.dataset.number);
   card.classList.toggle('is-complete', look.complete);
   const status = $('.exercise-status', card);
   status.innerHTML = look.status;
@@ -417,25 +454,30 @@ function openCard(index, bring = false) {
   clearTimeout(advancing);
   const card = index === null ? null : cardAt(index), other = $('#train-page .exercise-card.is-open');
   const top = card?.getBoundingClientRect().top;
-  openExercise = card ? currentDay().exercises[index].id : null;
+  openExercise = card ? exerciseAt(index).id : null;
   if (other && other !== card) toggleCard(other, false);
-  if (card) {
-    toggleCard(card, true);
-    const head = ($('.session-head')?.offsetHeight || 0) + 12, height = $('.exercise-heading', card).offsetHeight + $('.exercise-inner', card).scrollHeight;
-    const room = window.innerHeight - 180 - height;
-    motion.follow(card, bring ? head : Math.max(head, Math.min(top, room)));
-  }
+  if (card) { toggleCard(card, true); keepInSight(card, bring ? 0 : top); }
   syncDock();
+}
+/** Under the header and, if it fits, over the dock. */
+function keepInSight(card, top) {
+  const head = ($('.session-head')?.offsetHeight || 0) + 12, height = $('.exercise-heading', card).offsetHeight + $('.exercise-inner', card).scrollHeight;
+  motion.follow(card, Math.max(head, Math.min(top, window.innerHeight - 180 - height)));
 }
 
 // ---- Entrenar: the session ----
 
+/** Every set starts with what was done last time or, if that was full, with the next weight. */
+function draftSets(exercise, count) {
+  const previous = lastExercise(exercise), next = nextWeight(exercise, previous);
+  return createDraftSets(count, next ? [{ ...next, done: true }] : previous?.sets || []);
+}
 function startSession() {
   if (state.activeSession) return;
   const day = currentDay();
   const exercises = trainableExercises(day).map(exercise => ({
     exerciseId: exercise.id, name: exercise.name, weightMode: exercise.weightMode || 'total', ...(exercise.muscleGroup ? { muscleGroup: exercise.muscleGroup } : {}),
-    sets: createDraftSets(exercise.sets, lastExercise(exercise)?.sets || []),
+    sets: draftSets(exercise, exercise.sets),
   }));
   if (!exercises.length) return;
   const old = motion.leave($('#train-page'), { copy: true });
@@ -460,7 +502,7 @@ function askField(index, at, field, explain) {
 }
 function completeSet(index, at, fromRow) {
   if (!isCurrentActive()) return;
-  const exercise = currentDay().exercises[index], entry = entryOf(state.activeSession, exercise), set = entry?.sets[at];
+  const exercise = exerciseAt(index), entry = entryOf(state.activeSession, exercise), set = entry?.sets[at];
   if (!set) return;
   const completing = !set.done, missing = completing && missingField(set);
   if (missing) { askField(index, at, missing, fromRow); return; }
@@ -468,13 +510,13 @@ function completeSet(index, at, fromRow) {
   const total = totalSets(state.activeSession), before = completedSets(state.activeSession).length / total;
   const origin = `${exercise.id}/${at}`;
   let next = null;
-  // The set and its rest are saved together: with a long history every save counts.
-  if (!commit(({ activeSession }) => {
+  // The set and its rest are saved together.
+  if (!commitSession(session => {
     set.done = completing;
     if (completing) suggestNextSet(entry.sets, at);
-    next = nextSet(activeSession, exercise.id);
-    if (completing && next) planRest(activeSession, exercise);
-    else if (completing || restOrigin === origin) activeSession.restEndsAt = null;
+    next = nextSet(session, exercise.id);
+    if (completing && next) planRest(session, exercise);
+    else if (completing || restOrigin === origin) session.restEndsAt = null;
   })) return;
   restOver = false;
   if (completing && next) startRest(exercise, origin);
@@ -499,21 +541,86 @@ function celebrate(exercise, entry, previousRecords) {
   toast(`${recordText(record)} en ${record.name}`, 'gold');
 }
 function changeSets(index, change) {
-  if (!commit(() => change(entryOf(state.activeSession, currentDay().exercises[index])))) return;
+  if (!commitSession(session => change(entryOf(session, exerciseAt(index))))) return;
   refreshCard(index);
   syncDock();
 }
 function addSet(index) {
-  const exercise = currentDay().exercises[index], entry = entryOf(state.activeSession, exercise);
+  const exercise = exerciseAt(index), entry = entryOf(state.activeSession, exercise), previous = doneSets(entry).at(-1);
   if (entry.sets.length >= LIMITS.sets) { toast(`Puedes anotar hasta ${LIMITS.sets} series por ejercicio.`); return; }
-  const previous = doneSets(entry).at(-1) || lastExercise(exercise)?.sets.at(-1);
-  changeSets(index, ({ sets }) => sets.push(...createDraftSets(1, previous ? [previous] : [])));
+  changeSets(index, ({ sets }) => sets.push(previous ? createDraftSets(1, [previous])[0] : draftSets(exercise, sets.length + 1).at(-1)));
 }
 function removeSet(index) {
-  const { sets } = entryOf(state.activeSession, currentDay().exercises[index]);
+  const { sets } = entryOf(state.activeSession, exerciseAt(index));
   if (sets.length < 2) return;
   if (sets.at(-1).done) { toast('Esa serie ya está hecha. Desmárcala antes de quitarla.'); return; }
   changeSets(index, entry => entry.sets.pop());
+}
+
+// ---- Another exercise, only for today ----
+
+const SWAPS_SHOWN = 6;
+let swap = null; // The card that changes and what can take its place.
+const swapIntro = done => `<p>${done ? `${done === 1 ? 'La serie que has hecho se queda' : `Las ${done} series que has hecho se quedan`}. ` : ''}Solo cambia hoy: tu plan sigue igual.</p>`;
+function swapSheet(index) {
+  const exercise = exerciseAt(index), entry = entryOf(state.activeSession, exercise), planned = currentDay().exercises.find(item => item.id === slotOf(entry));
+  const options = substitutes({ ...exercise, muscleGroup: muscleOf(exercise) }, { today: [planned, ...state.activeSession.exercises], sessions: state.sessions, days: state.routine.days });
+  if (entry.slot) options.unshift({ ...planned, planned: true });
+  swap = { index, options, done: doneSets(entry).length };
+  if (options.length) showSwaps(SWAPS_SHOWN); else swapForm();
+}
+function showSwaps(count) {
+  const { index, options, done } = swap, shown = options.slice(0, count);
+  showDialog({
+    label: exerciseAt(index).name, title: '¿Cuál haces <em>en su lugar?</em>',
+    body: `${swapIntro(done)}<div class="sheet-rows">${shown.map(({ name, weightMode, last, planned }, at) => row('swap-to', planned ? 'undo' : 'dumbbell', planned ? `Volver a ${esc(name)}` : esc(name), planned ? 'El de tu plan' : last ? `La última vez: ${setText(bestOf(last))}${weightMode === 'perDumbbell' ? ' por mancuerna' : ''}` : '', { data: `data-at="${at}"`, end: '' })).join('')}${options.length > count ? row('swap-more', 'down', 'Ver más', '', { end: '' }) : ''}${row('swap-other', 'edit', 'Escribir otro', '', { end: '' })}</div>`,
+    cancel: 'Cancelar',
+  });
+}
+function swapForm() {
+  const { index, done } = swap, exercise = exerciseAt(index);
+  showDialog({
+    label: exercise.name, title: '¿Qué haces <em>en su lugar?</em>',
+    body: `${swapIntro(done)}<div class="form-stack"><label class="field">Nombre<input id="swap-name" maxlength="140" placeholder="Escribe el ejercicio" enterkeyhint="done"></label>${weightModeField('swap-mode', 'total')}</div>${formError}`,
+    confirm: 'Hacerlo hoy',
+    action: () => {
+      const name = $('#swap-name').value.trim();
+      if (!name) { fail('Escribe el nombre del ejercicio.', '#swap-name'); return; }
+      useToday(index, { name, weightMode: $('#swap-mode').value, muscleGroup: muscleOf(exercise) });
+    },
+  });
+  $('#swap-name').focus();
+}
+/** The sets that are left are done with another exercise. The ones already marked stay as they were done. */
+function useToday(index, option) {
+  const from = exerciseAt(index), slot = slotOf(entryOf(state.activeSession, from)), planned = currentDay().exercises.find(item => item.id === slot);
+  const back = recordKey(option) === recordKey(planned), { name, weightMode = 'total', muscleGroup } = back ? planned : option;
+  if (recordKey(option) === recordKey(from)) { closeDialog(); return; }
+  let id = null;
+  const saved = commitSession(({ exercises }) => {
+    const entry = exercises.find(item => item.exerciseId === from.id), done = doneSets(entry);
+    const sets = draftSets({ ...planned, name, weightMode }, entry.sets.length - done.length);
+    let next = exercises.find(item => item !== entry && slotOf(item) === slot && recordKey(item) === recordKey(option));
+    if (next) next.sets.push(...sets);
+    else {
+      next = { exerciseId: back ? slot : uid(), ...(back ? {} : { slot }), name, weightMode, ...(muscleGroup ? { muscleGroup } : {}), sets };
+      exercises.splice(exercises.indexOf(entry) + 1, 0, next);
+    }
+    entry.sets = done;
+    if (!done.length) exercises.splice(exercises.indexOf(entry), 1);
+    id = next.exerciseId;
+  });
+  if (!saved) return;
+  openExercise = id;
+  remembered.clear(); // The marks to beat are the ones of the new exercise.
+  closeDialog();
+  renderTrain();
+  const card = cardAt(indexOf(id));
+  keepInSight(card, card.getBoundingClientRect().top);
+  motion.content($('.exercise-inner', card));
+  $('.exercise-toggle', card).focus({ preventScroll: true });
+  if (state.activeSession.restEndsAt) armRest(); // The notification says what comes next.
+  syncDock();
 }
 
 // ---- The rest ----
@@ -532,7 +639,7 @@ function startRest(exercise, origin = null) {
   if (offersPush()) setTimeout(askForPush, 700);
 }
 function stopRest() {
-  if (state.activeSession?.restEndsAt) commit(s => { s.activeSession.restEndsAt = null; });
+  if (state.activeSession?.restEndsAt) commitSession(session => { session.restEndsAt = null; });
   restOrigin = null;
   alarm.cancel();
   push.cancel();
@@ -567,7 +674,7 @@ async function enablePush() {
   return result === 'ready';
 }
 function endRest(late) {
-  commit(s => { s.activeSession.restEndsAt = null; });
+  commitSession(session => { session.restEndsAt = null; });
   restOrigin = null;
   restOver = late < 5 * 60000; // Coming back much later is not «te toca».
   if (late < 3000) motion.flare(flare);
@@ -708,9 +815,10 @@ function finishSession() {
     confirm: 'Guardar entrenamiento', cancel: 'Seguir entrenando',
     action: () => {
       if (!commit(s => { delete session.restEndsAt; delete session.restName; s.sessions.push(session); s.activeSession = null; })) return;
+      keepData();
       leaveSession();
       showDialog({
-        label: 'Guardado en tu historial', title: 'Una más. <em>Repite.</em>', body: `<p>${esc(nextText()) || 'Ya puedes descansar.'}</p>${summary.recordCount ? recordList(summary.records) : ''}`,
+        label: 'Guardado en tu historial', title: 'Una más. <em>Repite.</em>', body: `<p>${esc(nextText()) || 'Ya puedes descansar.'}</p>${summary.recordCount ? recordList(summary.records) : ''}${backupOffer()}`,
         confirm: 'Listo', action: () => closeDialog(), cancel: '', extra: `<button class="btn secondary" data-action="share-session" data-id="${esc(session.id)}">${icon('share')} Compartir mi entrenamiento</button>`,
       });
       motion.celebrate($('#dialog-title'), flare);
@@ -759,7 +867,7 @@ function renderProgress() {
     ${groups.length > 8 ? `<label class="search-field">${icon('search')}<span class="sr-only">Buscar un ejercicio</span><input type="search" id="exercise-search" placeholder="Buscar un ejercicio" autocomplete="off" autocapitalize="none" spellcheck="false" enterkeyhint="search"></label>` : ''}
     <div class="exercise-progress-list">${groups.map((group, index) => {
       const comparison = groupComparison(group), twin = names.filter(name => name === names[index]).length > 1;
-      return `<button class="exercise-progress-item" data-action="exercise-progress" data-id="${esc(group.id)}" data-name="${esc(names[index])}"><h3>${esc(group.name)}</h3><span class="progress-last">${kilos(group.records.at(-1).weight)}<small> kg</small></span><span class="progress-note ${comparison?.delta > 0 ? 'is-up' : ''}">${twin ? `${group.weightMode === 'perDumbbell' ? 'Por mancuerna' : 'Peso total'} · ` : ''}${group.records.length > 1 && comparison ? comparisonTitle(comparison, 'la vez anterior') : `Lo ${reviewState ? 'ha' : 'has'} hecho ${times(group.records.length)}`}</span>${sparkline(group.records.map(record => record.weight))}</button>`;
+      return `<button class="exercise-progress-item" data-action="exercise-progress" data-id="${esc(group.id)}" data-name="${esc(names[index])}"><h3>${esc(group.name)}</h3><span class="progress-last">${kilos(group.records.at(-1).weight)}<small> kg</small></span><span class="progress-note ${comparison && isBetter(comparison) ? 'is-up' : ''}">${twin ? `${group.weightMode === 'perDumbbell' ? 'Por mancuerna' : 'Peso total'} · ` : ''}${group.records.length > 1 && comparison ? comparisonTitle(comparison, 'la vez anterior') : `Lo ${reviewState ? 'ha' : 'has'} hecho ${times(group.records.length)}`}</span>${sparkline(group.records.map(record => record.weight))}</button>`;
     }).join('')}</div><p class="caption no-match" id="no-match" hidden>Ningún ejercicio se llama así.</p>` : emptyState('chart', 'Tu progreso empieza con un entrenamiento.', 'Marca tus series mientras entrenas. Aquí verás cómo suben tus pesos.', '<button class="btn primary" data-route="train">Ir a entrenar</button>'));
 }
 function searchExercises(text) {
@@ -939,6 +1047,7 @@ function dayEditor(index = null) {
 const RESTS = [10, 15, 20, 30, 45, 60, 75, 90, 105, 120, 135, 150, 165, 180, 210, 240, 270, 300, 360, 420, 480, 540, 600, 720, 900];
 const EFFORTS = ['RIR 0', 'RIR 0-1', 'RIR 1', 'RIR 1-2', 'RIR 2', 'RIR 2-3', 'RIR 3', 'RIR 3-4', 'RIR 4'];
 const choices = (list, current, label) => list.map(value => `<option value="${esc(value)}" ${String(value) === String(current) ? 'selected' : ''}>${esc(label(value))}</option>`).join('');
+const weightModeField = (id, current) => `<label class="field">Qué peso anotas<select id="${id}"><option value="total">El total</option><option value="perDumbbell" ${current === 'perDumbbell' ? 'selected' : ''}>El de una mancuerna (uso dos)</option></select></label>`;
 function exerciseEditor(dayIndex, index = null) {
   if (!canEdit()) return;
   const list = state.routine.days[dayIndex].exercises, exercise = index === null ? {} : list[index], adding = index === null, note = !adding && !exercise.sets;
@@ -952,7 +1061,7 @@ function exerciseEditor(dayIndex, index = null) {
       <label class="field">Repeticiones<input id="ex-reps" maxlength="20" value="${esc(exercise.reps || '8-12')}" placeholder="8-12" enterkeyhint="done"></label>
       <label class="field">Descanso<select id="ex-rest">${choices(RESTS.includes(rest) ? RESTS : [...RESTS, rest].sort((a, b) => a - b), rest, restShort)}</select></label></div>
       <label class="field">Esfuerzo<select id="ex-rir"><option value="">Sin indicar</option>${choices(!effort || EFFORTS.includes(effort) ? EFFORTS : [...EFFORTS, effort], effort, value => sentence(effortText(value)))}</select></label>
-      <label class="field">Qué peso anotas<select id="ex-weight-mode"><option value="total">El total</option><option value="perDumbbell" ${exercise.weightMode === 'perDumbbell' ? 'selected' : ''}>El de una mancuerna (uso dos)</option></select></label>
+      ${weightModeField('ex-weight-mode', exercise.weightMode)}
       ${fold('editor', 'more', 'Más opciones', '', `<div class="form-stack"><label class="field">Músculo principal<select id="ex-muscle"><option value="">Sin indicar</option>${Object.entries(muscleLabels).map(([value, label]) => `<option value="${value}" ${exercise.muscleGroup === value ? 'selected' : ''}>${label}</option>`).join('')}</select></label>${placeField('ex-place', count, at)}${noteField}</div>`)}`}</div>${formError}${adding ? '' : row('delete-exercise', 'trash', note ? 'Quitar esta nota' : 'Quitar este ejercicio', '', { data: `data-day="${dayIndex}" data-index="${index}"`, look: 'danger', end: '' })}`,
     confirm: adding ? 'Añadir ejercicio' : 'Guardar',
     action: () => {
@@ -990,26 +1099,31 @@ function planChanged() {
   syncDock();
 }
 function usePlan(routine, message) {
-  if (!commit(s => { s.routine = normalizeRoutine(structuredClone(routine)); s.week = 1; })) return;
+  if (!commit(s => { s.routine = normalizeRoutine(structuredClone(routine)); })) return;
   forgetRoutineFolds();
   closeDialog();
   planChanged();
   if (!state.sessions.length && state.routine.days.some(day => !isRestDay(day))) navigate('train'); // Someone new sees where it starts.
-  toast(message);
+  if (message) toast(message);
 }
-function replaceRoutine(routine) {
+/** A ready-made plan as it came can always be chosen again, so nothing is lost by leaving it. */
+const isReadyMade = () => { const plan = JSON.stringify(state.routine); return ROUTINE_TEMPLATES.some(({ options }) => options.some(option => JSON.stringify(normalizeRoutine(option.routine)) === plan)); };
+function replaceRoutine(routine, message = 'Plan cambiado.') {
   if (!canEdit()) return;
+  if (isReadyMade()) { usePlan(routine, message); return; }
   showDialog({
     title: '¿Cambiar <em>de plan?</em>', body: `<p>«${esc(state.routine.name || 'Mi rutina')}» dejará de ser tu rutina. Tu historial y tus marcas se quedan.</p>${row('export', 'download', 'Guardar antes mi plan actual', '', { data: 'data-kind="routine"' })}`, confirm: 'Cambiar de plan',
-    action: () => usePlan(routine, 'Plan cambiado.'),
+    action: () => usePlan(routine, message),
   });
 }
+/** The plan the app was born with is somebody's: it is only offered to whoever has trained with it. */
+const knowsOriginal = () => state.routine.name === defaultRoutineData.name || state.sessions.some(session => defaultRoutineData.days.some(day => day.title === session.title));
 function chooseTemplate() {
   if (!canEdit()) return;
   showDialog({
     title: 'Elige <em>cómo entrenar.</em>', cancel: '',
     body: `<p>Tu historial se queda aunque cambies de plan.</p><div class="template-options">${ROUTINE_TEMPLATES.map(template => `<section class="template-option"><h3>${esc(template.name)}</h3><p class="caption">${esc(template.description)}</p><div class="button-row">${template.options.map(option => `<button class="btn secondary small" data-action="preview-template" data-template="${esc(template.id)}" data-days="${option.days}">${esc(option.label)}</button>`).join('')}</div></section>`).join('')}</div>
-      <div class="sheet-rows">${row('blank-routine', 'plus', 'Empezar un plan vacío', 'Tú añades los días y los ejercicios.')}${row('original-routine', 'undo', 'Volver al plan original', esc(defaultRoutineData.name))}${row('import', 'upload', 'Abrir un plan que te han enviado', 'Un archivo de Repite.')}</div>`,
+      <div class="sheet-rows">${row('blank-routine', 'plus', 'Empezar un plan vacío', 'Tú añades los días y los ejercicios.')}${knowsOriginal() ? row('original-routine', 'undo', 'Volver al plan original', esc(defaultRoutineData.name)) : ''}${row('import', 'upload', 'Abrir un plan que te han enviado', 'Un archivo de Repite.')}</div>`,
   });
 }
 function previewTemplate(id, days) {
@@ -1020,6 +1134,48 @@ function previewTemplate(id, days) {
     body: option.routine.days.map(day => `<section class="session-detail-exercise"><h3>${esc(day.title)}</h3><p class="caption">${day.exercises.map(exercise => esc(exercise.name)).join(' · ')}</p></section>`).join(''),
     confirm: 'Usar este plan', cancel: '', extra: '<button class="btn subtle" data-action="routine-templates">Ver otros</button>',
     action: () => usePlan(option.routine, 'Plan listo.'),
+  });
+}
+
+// ---- The first visit: one question, and there is a plan ----
+
+let firstDays = 3;
+function welcome() {
+  const { ios, installed } = alarm.status().device;
+  markOnboardingSeen('started');
+  if (!ios || installed) { askDays(); return; }
+  // On the iPhone the installed app keeps its own data, so this has to be said before anything is written down.
+  const step = (symbol, title, detail = '') => `<li class="row-btn lead">${icon(symbol)}<span><b>${title}</b>${detail ? `<small>${detail}</small>` : ''}</span></li>`;
+  showDialog({
+    label: 'Entrena. Anota. Repite.', title: 'Primero, ponla <em>en tu inicio.</em>',
+    body: `<ol class="steps">${step('share', 'Pulsa Compartir', `Si no lo ves, está en ${icon('more')}`)}${step('plus', 'Elige «Añadir a pantalla de inicio»')}${step('phone', 'Ábrela desde ahí', 'Lo que entrenas se guarda en esa app, no en el navegador.')}</ol>`,
+    extra: '<button class="btn secondary" data-action="first-question">Seguir en el navegador</button>', cancel: '',
+  });
+}
+function firstPlan() {
+  const { name, description, routine } = planFor(firstDays), [day] = routine.days;
+  return `<h3>${esc(name)}</h3><p class="caption">${esc(description)}</p><p class="caption">${plural(trainableExercises(day).length, 'ejercicio', 'ejercicios')} al día, unos ${estimateMinutes(day)} min.</p>`;
+}
+function askDays() {
+  showDialog({
+    label: 'Entrena. Anota. Repite.', title: '¿Cuántos días entrenas <em>a la semana?</em>',
+    body: `${segmented('first-days', 'Días a la semana', 'first-days', [2, 3, 4, 5, 6].map(days => [days, days]), firstDays)}
+      <section class="template-option" id="first-plan" aria-live="polite">${firstPlan()}</section><p class="caption">Sin días fijos: cada vez te toca el siguiente. Puedes cambiarlo todo en Rutina.</p>${row('own-routine', 'edit', 'Ya tengo mi rutina', 'Escríbela aquí o abre un archivo')}`,
+    confirm: 'Empezar con este plan', cancel: '', extra: '<button class="btn subtle" data-action="first-guide">Ver antes cómo funciona</button>',
+    action: () => usePlan(planFor(firstDays).routine, 'Plan listo.'),
+  });
+  segment('first-days', true);
+}
+function chooseDays(button) {
+  firstDays = numberOf(button, 'value');
+  choose(button);
+  $('#first-plan').innerHTML = firstPlan();
+}
+function ownRoutine() {
+  showDialog({
+    label: 'Ya tengo mi rutina', title: '¿Cómo la <em>pasamos aquí?</em>', cancel: '',
+    body: `<div class="sheet-rows">${row('blank-routine', 'edit', 'Escribirla', 'Añades tus días y tus ejercicios.')}${row('import', 'upload', 'Abrir un archivo', 'Un plan que te han enviado o una copia tuya.')}</div>`,
+    extra: '<button class="btn subtle" data-action="first-question">Volver</button>',
   });
 }
 
@@ -1035,7 +1191,7 @@ function renderSettings() {
     <section class="settings-panel"><h2>Aspecto</h2>${segmented('theme-choice', 'Aspecto', 'theme', [['dark', 'Oscuro', 'moon'], ['light', 'Claro', 'sun']], theme)}</section>
     ${device.ios && !device.installed ? `<section class="settings-panel"><h2>Ponla en tu pantalla de inicio</h2><p class="caption">En Safari, pulsa Compartir ${icon('share')} (si no lo ves, está en ${icon('more')}) y elige «Añadir a pantalla de inicio». Se abre como una app más y funciona sin conexión.</p><p class="caption">Además, tus datos están más seguros: Safari puede borrar los de una página que llevas siete días sin abrir.${state.sessions.length ? ' Guarda antes una copia: la app nueva empieza vacía y ahí podrás abrirla.' : ''}</p></section>` : ''}
     <section class="settings-panel"><h2>Ayuda</h2>${row('open-guide', 'play', 'Tutorial rápido', '4 pasos', { data: 'data-guide-mode="simple"' })}${row('open-guide', 'book', 'Guía detallada', '7 pasos', { data: 'data-guide-mode="detailed"' })}${row('glossary', 'help', '¿Qué significa?', 'Las palabras del gimnasio, explicadas')}</section>
-    <section class="settings-panel full"><h2>Tus datos</h2><p class="caption">Están solo en este móvil. Guarda una copia de vez en cuando y antes de cambiar de teléfono.</p>${row('export', 'download', 'Guardar una copia', 'Rutina, historial y perfil', { data: 'data-kind="backup"' })}${row('import', 'upload', 'Abrir un archivo', 'Una copia tuya, o un plan o un historial que te envíen')}${row('export', 'list', 'Enviar mi rutina', 'Días, ejercicios y descansos', { data: 'data-kind="routine"' })}${row('export', 'share', 'Enviar mi historial', 'Para tu entrenador o un amigo', { data: 'data-kind="progress"' })}${row('clear-history', 'trash', 'Borrar mi historial', 'Tu rutina y tu perfil se quedan', { look: 'danger' })}</section></div>`;
+    <section class="settings-panel full"><h2>Tus datos</h2><p class="caption">Están solo en este móvil. Guarda una copia de vez en cuando y antes de cambiar de teléfono.</p>${row('export', 'download', 'Guardar una copia', backupText(lastBackup()), { data: 'data-kind="backup"' })}${row('import', 'upload', 'Abrir un archivo', 'Una copia tuya, o un plan o un historial que te envíen')}${row('export', 'list', 'Enviar mi rutina', 'Días, ejercicios y descansos', { data: 'data-kind="routine"' })}${row('export', 'share', 'Enviar mi historial', 'Para tu entrenador o un amigo', { data: 'data-kind="progress"' })}${row('clear-history', 'trash', 'Borrar mi historial', 'Tu rutina y tu perfil se quedan', { look: 'danger' })}</section></div>`;
   segment('theme-choice');
 }
 function restPanel() {
@@ -1070,12 +1226,14 @@ function confirmClearHistory() {
     body: `<p>Se ${sessions.length === 1 ? 'borra' : 'borran'} <b>${plural(sessions.length, 'entrenamiento', 'entrenamientos')}</b>${legacyProgress.length ? ` y <b>${plural(legacyProgress.length, 'marca antigua', 'marcas antiguas')}</b>` : ''}, con sus gráficas y sus récords. No se puede deshacer.</p><p>Tu rutina, tu perfil y el entrenamiento en marcha se quedan.</p>${row('export', 'download', 'Guardar antes una copia', '', { data: 'data-kind="backup"' })}${formError}`,
     confirm: 'Borrar mi historial', danger: true,
     action: () => {
+      if (catchUp()) return;
       try {
         state = clearHistory(state);
+        remembered.clear();
         storageRecovery = null; reviewState = null; selectedExercise = null;
         closeDialog(); renderSettings(); toast('Historial borrado.');
       } catch (error) {
-        if (error.state) { state = error.state; reviewState = null; selectedExercise = null; }
+        if (error.state) { state = error.state; remembered.clear(); reviewState = null; selectedExercise = null; }
         fail(error.message || 'No se pudo borrar. Inténtalo otra vez.');
       }
     },
@@ -1086,22 +1244,43 @@ function confirmClearHistory() {
 // ---- Files ----
 
 const FILES = { routine: 'Rutina', progress: 'Historial', backup: 'Copia' };
-/** On the iPhone the share sheet saves to Files or sends; elsewhere it is a download. Call it inside the tap. */
+const BACKUP_KEY = 'repite-backup'; // When the last copy was saved. It is about this phone, so it is not part of the copy.
+function lastBackup() { try { const { at } = JSON.parse(localStorage.getItem(BACKUP_KEY)); return Number.isFinite(Date.parse(at)) ? at : null; } catch { return null; } }
+const backupText = at => !at ? 'Rutina, historial y perfil' : localDate(new Date(at)) === localDate() ? 'La última, hoy' : `La última, el ${dateLabel(at, { month: 'long' })}`;
+/** After a workout, when there is something to lose. It is there until it is done, and it never gets in the way. */
+function backupOffer() {
+  const last = lastBackup(), pending = pendingBackup(state.sessions, last);
+  if (!pending) return '';
+  const count = plural(pending, 'entrenamiento', 'entrenamientos');
+  return `<div class="sheet-rows" id="backup-offer">${row('export', 'download', 'Guarda una copia', last ? `Llevas ${count} desde la última, del ${dateLabel(last, { month: 'long' })}.` : `Tienes ${count} y solo están en este móvil.`, { data: 'data-kind="backup"' })}</div>`;
+}
+function backupSaved(at) {
+  try { localStorage.setItem(BACKUP_KEY, JSON.stringify({ at })); } catch {}
+  const offer = $('#backup-offer'), detail = $('#settings-page [data-kind="backup"] small');
+  if (offer) { offer.innerHTML = `<div class="row-btn lead saved" tabindex="-1">${icon('check')}<span><b>Copia guardada</b><small>Para recuperarla, ábrela en Perfil.</small></span></div>`; motion.content(offer); offer.firstElementChild.focus({ preventScroll: true }); }
+  if (detail) detail.textContent = backupText(at);
+}
+/** Asks the phone not to clear the workouts when it runs out of room. */
+const keepData = () => { navigator.storage?.persist?.().catch(() => {}); };
+/** On the iPhone the share sheet saves to Files or sends; elsewhere it is a download. Call it inside the tap. Says whether it has gone somewhere. */
 async function sendFile(text, name) {
   const file = new File([text], name, { type: 'application/json' });
   if (isAppleMobile() && navigator.canShare?.({ files: [file] })) {
-    try { await navigator.share({ files: [file] }); return; }
-    catch (error) { if (error.name === 'AbortError') return; }
+    try { await navigator.share({ files: [file] }); return true; }
+    catch (error) { if (error.name === 'AbortError') return false; }
   }
   const url = URL.createObjectURL(file), link = document.createElement('a');
   link.href = url; link.download = name;
   document.body.append(link); link.click(); link.remove();
   setTimeout(() => URL.revokeObjectURL(url), 60000); // iOS asks before downloading.
   toast('Archivo guardado en tus descargas.');
+  return true;
 }
-function exportData(kind) {
-  try { sendFile(JSON.stringify(createExport(state, kind), null, 2), `Repite-${FILES[kind]}-${localDate()}.json`); }
-  catch (error) { toast(error.message, 'error'); }
+async function exportData(kind) {
+  try {
+    const file = createExport(state, kind);
+    if (await sendFile(JSON.stringify(file, null, 2), `Repite-${FILES[kind]}-${localDate()}.json`) && kind === 'backup') backupSaved(file.exportedAt);
+  } catch (error) { toast(error.message, 'error'); }
 }
 async function previewImport(file) {
   if (!file) return;
@@ -1115,7 +1294,7 @@ async function previewImport(file) {
     const hasHistory = incoming.sessions.length + incoming.legacyProgress.length > 0, owner = incoming.profile.displayName || incoming.profile.handle;
     showDialog({
       label: owner ? `De ${owner}` : 'Archivo de Repite', title: hasHistory ? 'Esto es lo que <em>trae.</em>' : '¿Usar <em>este plan?</em>',
-      body: `${hasHistory ? `<div class="stats-row">${stat('Entrenamientos nuevos', addedSessions)}${incoming.legacyProgress.length ? stat('Marcas antiguas nuevas', addedLegacy) : ''}</div>` : ''}<p>${routineUpdated ? `Tu plan pasa a ser «${esc(result.state.routine.name || 'Mi rutina')}». ` : ''}${hasHistory ? 'Lo que ya tienes no se repite ni se pierde.' : 'Tu historial se queda.'}</p>${routineUpdated ? row('export', 'download', 'Guardar antes mi plan actual', '', { data: 'data-kind="routine"' }) : ''}`,
+      body: `${hasHistory ? `<div class="stats-row">${stat('Entrenamientos nuevos', addedSessions)}${incoming.legacyProgress.length ? stat('Marcas antiguas nuevas', addedLegacy) : ''}</div>` : ''}<p>${routineUpdated ? `Tu plan pasa a ser «${esc(result.state.routine.name || 'Mi rutina')}». ` : ''}${hasHistory ? 'Lo que ya tienes no se repite ni se pierde.' : 'Tu historial se queda.'}</p>${routineUpdated && !isReadyMade() ? row('export', 'download', 'Guardar antes mi plan actual', '', { data: 'data-kind="routine"' }) : ''}`,
       confirm: hasHistory ? 'Añadir a mis datos' : 'Usar este plan',
       extra: hasHistory ? '<button class="btn secondary" id="dialog-review">Solo verlo</button>' : '',
       action: () => { if (!commit(() => { state = result.state; })) return; selectedExercise = null; closeDialog(); if (routineUpdated) { forgetRoutineFolds(); planChanged(); } else renderPage(); syncDock(); toast('Listo. Ya está en tus datos.'); },
@@ -1207,13 +1386,17 @@ const ACTIONS = {
   },
   'start-session': startSession,
   'resume-session': () => { if (!state.activeSession) return; if (route !== 'train') navigate('train'); else if (!isCurrentActive()) selectDay(state.activeSession.dayIndex, 0); else if (openExercise) motion.follow(cardAt(indexOf(openExercise)), $('.session-head').offsetHeight + 12); },
-  'toggle-exercise': button => { const index = cardIndex(button); openCard(openExercise === currentDay().exercises[index].id ? null : index); },
+  'toggle-exercise': button => { const index = cardIndex(button); openCard(openExercise === exerciseAt(index).id ? null : index); },
   'complete-set': button => completeSet(cardIndex(button), Number(button.closest('.set-row').dataset.setIndex), true),
   'add-set': button => addSet(cardIndex(button)),
   'remove-set': button => removeSet(cardIndex(button)),
-  'manual-rest': button => { const exercise = currentDay().exercises[cardIndex(button)]; if (commit(s => planRest(s.activeSession, exercise))) startRest(exercise); syncDock(); },
+  'manual-rest': button => { const exercise = exerciseAt(cardIndex(button)); if (commitSession(session => planRest(session, exercise))) startRest(exercise); syncDock(); },
+  'swap-exercise': button => swapSheet(cardIndex(button)),
+  'swap-to': button => useToday(swap.index, swap.options[numberOf(button, 'at')]),
+  'swap-more': () => { showSwaps(swap.options.length); $$('[data-action="swap-to"]', sheet)[SWAPS_SHOWN]?.focus({ preventScroll: true }); },
+  'swap-other': swapForm,
   'dock-done': button => completeSet(numberOf(button, 'exercise'), numberOf(button, 'set'), false),
-  'dock-edit': button => { const index = numberOf(button, 'exercise'); if (openExercise !== currentDay().exercises[index].id) openCard(index, true); askField(index, numberOf(button, 'set'), button.dataset.field); },
+  'dock-edit': button => { const index = numberOf(button, 'exercise'); if (openExercise !== exerciseAt(index).id) openCard(index, true); askField(index, numberOf(button, 'set'), button.dataset.field); },
   'dock-open': button => openCard(numberOf(button, 'exercise'), true),
   'fill-day': button => { openFolds.add(`routine-${button.dataset.day}`); navigate('routine'); $(`[data-fold="routine-${button.dataset.day}"]`)?.scrollIntoView({ block: 'center', behavior: 'instant' }); },
   'session-menu': sessionMenu,
@@ -1240,13 +1423,17 @@ const ACTIONS = {
   'rename-routine': renameRoutine,
   'routine-templates': chooseTemplate,
   'preview-template': button => previewTemplate(button.dataset.template, numberOf(button, 'days')),
-  'blank-routine': () => replaceRoutine({ name: 'Mi rutina', days: [{ title: 'Día 1', exercises: [] }] }),
+  'blank-routine': () => replaceRoutine({ name: 'Mi rutina', days: [{ title: 'Día 1', exercises: [] }] }, 'Añade tus ejercicios.'),
   'original-routine': () => replaceRoutine(defaultRoutineData),
   import: () => $('#import-file').click(),
   export: button => exportData(button.dataset.kind),
   'export-recovery': exportRecovery,
   'clear-history': confirmClearHistory,
   'open-guide': button => onboarding.open(button.dataset.guideMode),
+  'first-question': askDays,
+  'first-days': chooseDays,
+  'first-guide': () => { usePlan(planFor(firstDays).routine); onboarding.open('simple'); },
+  'own-routine': ownRoutine,
   'test-sound': testSound,
   theme: button => setTheme(button.dataset.value),
   'close-dialog': () => closeDialog(),
@@ -1274,14 +1461,14 @@ document.addEventListener('click', event => {
 
 /** Weight and reps are saved as they are typed. A finished set keeps its last good value until there is another. */
 function editSet(input) {
-  const index = cardIndex(input), row = input.closest('.set-row'), { field } = input.dataset, exercise = currentDay().exercises[index];
+  const index = cardIndex(input), row = input.closest('.set-row'), { field } = input.dataset, exercise = exerciseAt(index);
   const entry = entryOf(state.activeSession, exercise), set = entry?.sets[Number(row.dataset.setIndex)];
   if (!set) return;
   const value = typed(input.value), empty = value === null; // A number field of the browser would drop the comma, or not, depending on the phone.
   const valid = empty || (field === 'weight' ? value >= 0 && value <= LIMITS.weight : Number.isInteger(value) && value >= 1 && value <= LIMITS.reps);
   input.setAttribute('aria-invalid', String(!valid || (empty && set.done)));
   if (set.done && (empty || !valid)) return;
-  commit(() => {
+  commitSession(() => {
     markSetEdited(set, field);
     set[field] = valid ? value : null;
     const draft = invalidSetDrafts.get(set) || {};
@@ -1301,7 +1488,10 @@ function saveProfile(form) {
 document.addEventListener('input', event => {
   const input = event.target;
   if (input.matches('[data-field]') && isCurrentActive()) editSet(input);
-  else if (input.id === 'session-notes') commit(s => { if (isCurrentActive()) s.activeSession.notes = input.value; else s.notes = input.value; });
+  else if (input.id === 'session-notes') {
+    if (isCurrentActive()) commitSession(session => { session.notes = input.value; });
+    else commit(s => { s.notes = input.value; });
+  }
   else if (input.id === 'exercise-search') searchExercises(input.value);
   else if (input.id === 'share-handle') updateShare();
   else if (input.closest('#profile-form')) saveProfile(input.form);
@@ -1309,8 +1499,7 @@ document.addEventListener('input', event => {
 });
 document.addEventListener('change', event => {
   const input = event.target;
-  if (input.id === 'plan-week') { if (commit(s => { s.week = Number(input.value); })) { $('small', input.closest('.fold')).textContent = `${input.value} de 6`; if (state.routine.name === defaultRoutineData.name) $('#week-hint').textContent = WEEK_HINTS[input.value]; } }
-  else if (input.id === 'chart-range') { chartRange = input.value; drawChart(); }
+  if (input.id === 'chart-range') { chartRange = input.value; drawChart(); }
   else if (input.id === 'share-photo') loadSharePhoto(input.files[0]);
   else if (input.id === 'import-file') { previewImport(input.files[0]); input.value = ''; }
   else if (input.dataset.setting) changeSetting(input);
@@ -1328,7 +1517,7 @@ document.addEventListener('focusout', event => {
   const field = event.target;
   delete document.body.dataset.typing;
   if (!field.dataset?.field || field.getAttribute('aria-invalid') !== 'true' || !isCurrentActive()) return;
-  const set = entryOf(state.activeSession, currentDay().exercises[cardIndex(field)])?.sets[Number(field.closest('.set-row').dataset.setIndex)];
+  const set = entryOf(state.activeSession, exerciseAt(cardIndex(field)))?.sets[Number(field.closest('.set-row').dataset.setIndex)];
   if (set?.done) { field.value = inField(set[field.dataset.field]); field.setAttribute('aria-invalid', 'false'); }
 });
 window.addEventListener('resize', () => drawChart());
@@ -1352,7 +1541,7 @@ $('#timer-skip').addEventListener('click', () => { stopRest(); restOver = true; 
 $('#timer-add').addEventListener('click', () => {
   if (!state.activeSession?.restEndsAt) return;
   restTotal += 30;
-  if (commit(s => { s.activeSession.restEndsAt = new Date(new Date(s.activeSession.restEndsAt).getTime() + 30000).toISOString(); })) armRest();
+  if (commitSession(session => { session.restEndsAt = new Date(new Date(session.restEndsAt).getTime() + 30000).toISOString(); })) armRest();
   tick();
 });
 
@@ -1416,8 +1605,7 @@ function showTourStep(key) {
   if (route !== destination) navigate(destination); else renderPage();
   motion.cancelAll();
   const page = $(`#${destination}-page`), find = selector => $(selector, page);
-  // Someone new still has the plan the app came with: the last step offers to choose another.
-  const step = (selector, title, description) => ({ target: find(selector) || find('h1'), title, description, offerPlan: !state.sessions.length && !state.activeSession });
+  const step = (selector, title, description) => ({ target: find(selector) || find('h1'), title, description });
   const trains = state.routine.days.some(day => !isRestDay(day));
   switch (key) {
     case 'routine': return step('[data-action="routine-templates"]', 'Este es tu plan.', `Aquí eliges otro o empiezas uno vacío. Debajo están tus días: toca uno para cambiar sus ejercicios.${state.activeSession ? ' Podrás cambiarlo cuando termines tu entrenamiento.' : ''}`);
@@ -1428,14 +1616,14 @@ function showTourStep(key) {
       return step('.day-tabs', 'Elige qué día entrenas.', trains ? 'La app abre sola el día que toca. Aquí puedes ver los demás, y abajo un botón dorado te dice por dónde seguir.' : 'Tu plan aún no tiene ejercicios. Añádelos en Rutina y podrás empezar.');
     }
     case 'sets': {
-      const index = currentDay().exercises.findIndex(exercise => exercise.sets);
-      if (index >= 0 && !currentDay().exercises.some(exercise => exercise.id === openExercise)) { openExercise = currentDay().exercises[index].id; renderTrain(); }
+      const first = shownExercises().find(exercise => exercise.sets);
+      if (first && indexOf(openExercise) < 0) { openExercise = first.id; renderTrain(); }
       if (find('.is-open .set-row')) return step('.is-open .set-table', 'Peso, repeticiones y listo.', 'Al entrenar, aquí anotas cada serie y la marcas. El descanso empieza solo y te avisa con un sonido al acabar.');
       return step('.day-tabs', 'Cada día tiene sus ejercicios.', trains ? 'Hoy no toca entrenar. Otros días verás aquí tus ejercicios, para anotar el peso y las repeticiones de cada serie.' : 'Cuando añadas ejercicios en Rutina, aquí anotarás el peso y las repeticiones de cada serie.');
     }
     case 'progress': return find('.exercise-progress-item') ? step('.exercise-progress-item', 'Mira cómo subes.', 'Toca un ejercicio para ver su gráfica. Hacer más repeticiones con el mismo peso también es subir.') : step('.empty-state h2', 'Mira cómo subes.', 'Con tu primer entrenamiento guardado, aquí verás una gráfica de cada ejercicio.');
     case 'history': return find('.history-card') ? step('.history-card', 'Todo queda guardado.', 'Toca un entrenamiento para verlo entero, o el icono de la derecha para compartirlo en una imagen.') : step('.empty-state h2', 'Todo queda guardado.', 'Aquí estarán tus entrenamientos. Podrás verlos enteros y compartirlos en una imagen.');
-    case 'profile': return step('#profile-form', 'Hazla tuya.', 'Tu nombre y tu @usuario salen en las imágenes que compartes. Debajo están el sonido del descanso y el aspecto.');
+    case 'profile': return step('#profile-form', 'Hazla tuya.', 'Así sales en las imágenes. Debajo tienes el sonido y el aspecto.');
     case 'backup': return step('[data-action="export"][data-kind="backup"]', 'Guarda una copia.', 'Tus datos están solo en este móvil. Con una copia puedes recuperarlos o llevarlos a otro.');
   }
 }
@@ -1443,9 +1631,6 @@ const onboarding = createOnboarding({
   dialog: $('#guide-dialog'), icon,
   onStart: captureTourView, onStep: showTourStep, onRestore: restoreTourView,
   onComplete: () => { openExercise = null; navigateFromGuide('train'); },
-  onChooseRoutine: () => { navigateFromGuide('routine'); if (!state.activeSession) chooseTemplate(); },
-  // On the iPhone the installed app keeps its own data, so this has to be said before anything is written down.
-  notice: () => { const { ios, installed } = alarm.status().device; return ios && !installed ? `<p class="info-box guide-notice"><b>Primero, ponla en tu pantalla de inicio.</b> Pulsa Compartir ${icon('share')} (si no lo ves, está en ${icon('more')}) y elige «Añadir a pantalla de inicio». Después ábrela desde ahí: tus entrenamientos se guardan en esa app, no en Safari.</p>` : ''; },
 });
 
 // ---- Start ----
@@ -1455,7 +1640,7 @@ for (const id of ['dialog-close', 'share-close']) $(`#${id}`).innerHTML = icon('
 setTheme(document.documentElement.dataset.theme === 'light' ? 'light' : 'dark', false);
 motion.keyboard();
 document.addEventListener('touchstart', () => {}, { passive: true }); // Without a listener iOS does not show which button is being pressed.
-if (state.sessions.length) navigator.storage?.persist?.().catch(() => {}); // Asks the phone not to clear them when it runs out of room.
+if (state.sessions.length) keepData();
 state.selectedDay = dayForNow();
 if (state.activeSession?.restEndsAt) {
   restTotal = Math.max(restTotal, Math.ceil((new Date(state.activeSession.restEndsAt) - Date.now()) / 1000));
@@ -1463,8 +1648,9 @@ if (state.activeSession?.restEndsAt) {
 navigate('train', false);
 if (state.activeSession?.restEndsAt) armRest();
 tick();
-if (shouldShowOnboarding(state)) onboarding.open();
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') tick(); });
+if (shouldShowOnboarding(state)) welcome();
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && !catchUp()) tick(); });
+window.addEventListener('storage', () => { if (document.visibilityState === 'visible') catchUp(); });
 if (warnings.length) setTimeout(() => toast(warnings.join(' '), 'error'), 500);
 // A new version installs itself in the background and shows up on coming back to the app, never in the middle of a workout.
 if ('serviceWorker' in navigator) {

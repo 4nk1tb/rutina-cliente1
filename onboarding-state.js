@@ -26,7 +26,6 @@ export function shouldShowOnboarding(state, storage) {
     }
     if (state.activeSession != null) return false;
     if (relevantText(state.notes)) return false;
-    if (state.week !== undefined && state.week !== 1 && state.week !== '1') return false;
     if (state.profile !== undefined) {
       if (!state.profile || typeof state.profile !== 'object' || Array.isArray(state.profile)) return false;
       if (relevantText(state.profile.displayName) || relevantText(state.profile.handle)) return false;

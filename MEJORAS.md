@@ -23,7 +23,7 @@ El repositorio original tenía una aplicación web de un solo HTML, un plan fijo
 
 ## Decisiones de producto
 
-El producto sigue centrado en entrenar, registrar y comparar. Conserva el plan original sin presentarlo como un plan personalizado para todos. No incorpora nutrición, IA, suscripciones, cuentas de entrenador ni almacenamiento remoto en esta fase.
+El producto sigue centrado en entrenar, registrar y comparar. El plan con el que nació la app es de una persona, así que nadie más empieza con él. No incorpora nutrición, IA, suscripciones, cuentas de entrenador ni almacenamiento remoto en esta fase.
 
 La estética utiliza un fondo oscuro, texto legible y un acento dorado suave, con alternativa clara. Las transiciones se limitan a cambios de página, paneles y respuesta de los controles; los datos y el reloj permanecen quietos. Se respetan las preferencias de movimiento reducido y el foco de teclado.
 
@@ -62,3 +62,28 @@ La pregunta de esta versión fue: ¿la entendería alguien que la abre por prime
 **Lo que una web no puede hacer en un iPhone.** Sonar encima de la música de otra app con el móvil bloqueado. Por eso existe el servidor de avisos de `aviso/`: con él, el iPhone muestra una notificación del sistema.
 
 **Siguiente validación.** Un entrenamiento completo con un iPhone de verdad: sonido con auriculares, móvil boca abajo, notificación bloqueado, teclado y compartir a Fotos.
+
+## Versión 3.1: para cualquiera que vaya al gimnasio
+
+La pregunta de esta versión fue: ¿qué le falta a alguien que no soy yo, y qué fallará dentro de dos años?
+
+| Antes | Ahora |
+| --- | --- |
+| Quien la abría veía el plan personal de otro | Dice cuántos días entrena y empieza con un plan para esos días, o escribe el suyo |
+| Con la máquina ocupada había que apuntar mal o saltarse el ejercicio | Se cambia por otro del mismo músculo, solo ese día y con las series hechas a salvo |
+| Había que recordar cuándo subir de peso | Lo dice la app, con el peso siguiente ya escrito |
+| La copia de seguridad dependía de acordarse | La ofrece al guardar un entrenamiento, con un toque, y no vuelve a pedirla hasta dos semanas después |
+| Con la app abierta en dos pestañas, la antigua podía borrar lo guardado en la otra | La que se queda atrás se pone al día sola |
+| Marcar una serie volvía a guardar todo el historial | Solo guarda el entrenamiento en marcha |
+| «Semana del plan» solo servía para el plan original | No está |
+
+**Rapidez.** Tiempo que el móvil está ocupado al marcar una serie, con el procesador frenado cuatro veces (mediana de seis series):
+
+| Historial | Versión 3.0 | Versión 3.1 |
+| --- | --- | --- |
+| Un mes | 60 ms | 46 ms |
+| Un año | 189 ms | 49 ms |
+| Tres años | 447 ms | 42 ms |
+| Cinco años | 677 ms | 44 ms |
+
+**Lo que se ha dejado fuera a propósito.** Red social, dietas, entrenador con IA y medallas. No ayudan a anotar una serie, y esta app se usa con una mano y un minuto de descanso.
