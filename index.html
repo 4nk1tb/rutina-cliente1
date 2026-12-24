@@ -19,6 +19,20 @@
   <link rel="stylesheet" href="onboarding.css">
   <title>Repite · Tu entrenamiento, a tu ritmo</title>
   <script>try { if (localStorage.getItem('repite-theme') === 'light') document.documentElement.dataset.theme = 'light'; } catch {}</script>
+  <script>
+    // If the installed files ever fail to start, they are downloaded again, once. On an iPhone the only other way out would
+    // be deleting the app, and the workouts with it. The workouts are kept somewhere else and are not touched.
+    addEventListener('load', async () => {
+      try {
+        if (document.body.dataset.route || sessionStorage.getItem('repite-repair')) return;
+        sessionStorage.setItem('repite-repair', '1');
+        if (!(await fetch('index.html?repair', { cache: 'reload' })).ok) return; // Not in the installed files: it proves there is internet.
+        for (const worker of await navigator.serviceWorker.getRegistrations()) await worker.unregister();
+        for (const name of await caches.keys()) if (name.startsWith('repite-')) await caches.delete(name);
+        location.reload();
+      } catch {}
+    });
+  </script>
 </head>
 <body>
   <div class="backdrop" aria-hidden="true"><i class="glow glow-gold"></i><i class="glow glow-green"></i><i class="glow glow-rest"></i><i class="glow glow-flare"></i></div>

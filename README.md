@@ -22,7 +22,7 @@ La app se sirve directamente, sin compilación. En **Settings → Pages**, selec
 
 La dirección de este repositorio es `https://4nk1tb.github.io/rutina-cliente1/`. Las rutas y el service worker funcionan dentro de ese subdirectorio.
 
-En cada publicación cambia el nombre de `CACHE_NAME` en `sw.js` y, si añades un archivo a la app, ponlo en su lista `ASSETS` (una prueba avisa si falta alguno). Quien ya tenga la app instalada descarga la versión nueva al abrirla y la ve la siguiente vez que entra.
+En cada publicación cambia el nombre de `CACHE_NAME` en `sw.js` y, si añades un archivo a la app, ponlo en su lista `ASSETS` (una prueba avisa si falta alguno). Quien ya tenga la app instalada descarga la versión nueva al abrirla y la ve la siguiente vez que entra. Desde la versión 3 no hace falta cerrarla: busca versiones nuevas al volver a la app y las enseña cuando no hay un entrenamiento en marcha.
 
 ## Ponerla en el iPhone
 

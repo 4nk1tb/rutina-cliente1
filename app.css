@@ -582,6 +582,7 @@ svg.icon { display: inline-block; width: 20px; height: 20px; vertical-align: mid
 .dialog-header h2 { font-size: 26px; line-height: 1.14; letter-spacing: -.04em; text-wrap: balance; overflow-wrap: anywhere; }
 .dialog-header h2 em { font-size: 1.08em; }
 .dialog-footer { position: sticky; z-index: 2; bottom: calc((18px + env(safe-area-inset-bottom, 0px)) * -1); display: flex; flex-direction: column; gap: 8px; margin: 6px -20px calc((18px + env(safe-area-inset-bottom, 0px)) * -1); padding: 26px 20px calc(18px + env(safe-area-inset-bottom, 0px)); background: linear-gradient(transparent, var(--solid) 24px); }
+dialog[data-cramped] .dialog-footer { position: static; }
 .dialog-footer:empty { display: none; }
 .dialog-footer .btn { width: 100%; }
 .dialog-footer .btn.primary, .dialog-footer .btn.danger { order: -1; min-height: 56px; font-size: 16px; }

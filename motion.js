@@ -561,6 +561,7 @@ export function createMotion(root, media = globalThis.matchMedia?.('(prefers-red
       for (const sheet of view.document.querySelectorAll(selector)) {
         sheet.style.translate = lift && isSheet(sheet) ? `0 ${-lift}px` : '';
         sheet.style.maxHeight = lift ? `${Math.round(port.height - 22)}px` : '';
+        sheet.toggleAttribute('data-cramped', lift > 0 && port.height < 420); // the buttons stop floating over the field
       }
     });
     port.addEventListener('resize', fit);
