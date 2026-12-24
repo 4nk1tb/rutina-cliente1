@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { STORAGE_KEY, MUSCLE_GROUPS, localDate, loadState, saveState, clearHistory, normalizeRoutine, estimateRM, setVolume, createDraftSets, markSetEdited, suggestNextSet, compareExerciseProgress, getPreviousExercise, summarizeSession, getExerciseHistory, createExport, importData } from '../data.js';
+import { STORAGE_KEY, MUSCLE_GROUPS, localDate, loadState, saveState, clearHistory, normalizeRoutine, estimateRM, setVolume, createDraftSets, markSetEdited, suggestNextSet, compareExerciseProgress, getPreviousExercise, summarizeSession, marksBefore, getExerciseHistory, createExport, importData } from '../data.js';
 
 const routine = { days: [{ title: 'Empuje', exercises: [{ id: 'banca', name: 'Press banca', sets: 3, reps: '6-8', timer: 2 }] }] };
 const fresh = () => loadState(routine, memory()).state;
@@ -70,6 +70,22 @@ test('PR counts each exercise once and compares both loads and RM against releva
   const repeatedSummary = summarizeSession(repeated, [previous]);
   assert.equal(repeatedSummary.recordCount, 1);
   assert.equal(repeatedSummary.records[0].weight, 75, 'repeated exercises share their strongest result');
+});
+
+test('one reading of the history gives every workout the same records as asking one by one', () => {
+  const sessions = [session('c', 70, 5, '2026-10-05'), session('a', 60, 8, '2026-10-01'), session('d', 65, 12, '2026-10-07'), session('b', 65, 8, '2026-10-03')];
+  const legacy = [{ exerciseId: '0:banca', name: 'PRESS BANCA', date: '2026-10-04', weight: 72.5, reps: 3 }];
+  const marks = marksBefore(sessions, sessions, legacy);
+  assert.deepEqual(sessions.map(item => summarizeSession(item, [], [], marks.get(item))), sessions.map(item => summarizeSession(item, sessions, legacy)));
+  assert.deepEqual(sessions.map(item => [item.id, summarizeSession(item, sessions, legacy).records[0]?.type]), [['c', undefined], ['a', undefined], ['d', 'estimatedRM'], ['b', 'weight']]);
+  const [mark] = marks.get(sessions[0]).values();
+  assert.deepEqual([mark.weight, +mark.estimatedRM.toFixed(2)], [72.5, 82.33], 'an old load counts from its own day');
+  assert.equal(marks.get(sessions[1]).size, 0, 'the first workout has nothing to beat');
+  const alone = session('solo', 90, 5);
+  assert.equal(marksBefore([alone], [alone]).get(alone).size, 0, 'nobody beats their own marks');
+  const instant = { ...session('instant', 95, 5), finishedAt: '2026-10-01T10:00:00.000Z' }, later = session('later', 90, 5, '2026-10-02');
+  assert.equal(marksBefore([instant, later], [instant]).get(instant).size, 0, 'not even when they start and finish in the same second');
+  assert.equal([...marksBefore([instant, later], [instant]).get(later).values()][0].weight, 95);
 });
 
 test('history groups accents and case across day-specific exercise IDs', () => {

@@ -147,8 +147,8 @@ input:focus-visible, textarea:focus-visible, select:focus-visible { outline-offs
 h1:focus-visible, h2:focus-visible, .main:focus-visible { outline: none; }
 ::selection { background: var(--accent); color: var(--accent-ink); }
 .danger-text { color: var(--danger); }
-.text-btn { margin: -10px -4px; padding: 10px 4px; border: 0; background: none; color: var(--accent-text); font-weight: 650; text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; }
-.skip-link { position: fixed; top: 10px; left: 16px; z-index: 100; padding: 10px 18px; border-radius: var(--r-pill); background: var(--accent-fill); color: var(--accent-ink); transform: translateY(-300%); }
+.text-btn { margin: -12px -4px; padding: 12px 4px; border: 0; background: none; color: var(--accent-text); font-weight: 650; text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; }
+.skip-link { position: fixed; top: 10px; left: 16px; z-index: 100; padding: 11px 18px; border-radius: var(--r-pill); background: var(--accent-fill); color: var(--accent-ink); transform: translateY(-300%); }
 .skip-link:focus { transform: translateY(0); }
 
 /* The camera never rests: diffuse lights drift behind the glass. They are laid out at a quarter of their
@@ -290,7 +290,7 @@ svg.icon { display: inline-block; width: 20px; height: 20px; vertical-align: mid
 .previous-set b { color: var(--ink); font-weight: 650; }
 .exercise-note { display: flex; gap: 9px; margin-top: 14px; color: var(--ink-2); font-size: 13px; line-height: 1.55; }
 .exercise-note .icon { width: 17px; height: 17px; margin-top: 2px; color: var(--ink-3); }
-.exercise-goal button { display: inline-flex; align-items: center; gap: 5px; margin: -12px -11px; padding: 12px 11px; border: 0; background: none; color: inherit; font-weight: inherit; }
+.exercise-goal button { display: inline-flex; align-items: center; gap: 5px; margin: -13px -11px; padding: 13px 11px; border: 0; background: none; color: inherit; font-weight: inherit; }
 .exercise-goal .icon { width: 15px; height: 15px; color: var(--ink-3); }
 .note-item { display: grid; grid-template-columns: 34px minmax(0, 1fr); gap: 13px; padding: 14px 16px 15px 14px; }
 .note-item .icon { width: 18px; height: 18px; }
@@ -382,12 +382,13 @@ svg.icon { display: inline-block; width: 20px; height: 20px; vertical-align: mid
 .dock[data-state="start"] .dock-view, .dock[data-state="finish"] .dock-view { padding: 0; }
 .dock[data-state="start"] .dock-action, .dock[data-state="finish"] .dock-action { width: 100%; min-height: 64px; border-radius: 33px; font-size: 17px; }
 .dock[data-state="away"] .dock-action { min-width: 92px; background: var(--lift); color: var(--ink); box-shadow: inset 0 0 0 1px var(--line-strong); }
-.dock-rest { align-items: flex-end; min-height: 116px; padding: 14px 12px 12px 22px; }
-.rest-copy { flex: 1; display: grid; min-width: 0; }
+/* What comes next has the whole width under the clock: the weight must never be the part that is cut. */
+.dock-rest { display: grid; grid-template-columns: minmax(0, 1fr) auto; min-height: 116px; padding: 14px 14px 12px 22px; }
+.rest-copy { grid-area: 1 / 1 / 2 / 3; display: grid; min-width: 0; }
 .rest-clock { font-size: 50px; font-weight: 750; line-height: 1.02; letter-spacing: -.055em; font-variant-numeric: tabular-nums; }
 .dock-rest :is(.dock-label, .dock-hint) { color: var(--ink); opacity: .86; }
 .dock-hint { overflow: hidden; color: var(--ink-2); font-size: 13px; font-weight: 500; line-height: 1.4; text-overflow: ellipsis; white-space: nowrap; }
-.rest-actions { display: flex; flex-shrink: 0; gap: 8px; padding-bottom: 3px; }
+.rest-actions { grid-area: 1 / 2 / 2 / 3; align-self: start; display: flex; gap: 8px; padding-top: 8px; }
 .rest-actions .btn { min-height: 48px; padding-inline: 16px; font-size: 14px; }
 
 /* Floating tab bar. */
@@ -641,6 +642,8 @@ body[data-typing] :is(.dock, .bottom-nav) { visibility: hidden; }
   .rest-clock { font-size: 44px; }
   .rest-actions .btn { padding-inline: 12px; }
   .dashboard-grid.three { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .metric-card { padding: 14px; }
+  .metric-card .stat-value { font-size: 23px; }
   .stats-row { gap: 6px; }
   .stats-row > .stat { padding: 12px 9px; }
   .stats-row .stat-value { font-size: 18px; }
@@ -673,7 +676,8 @@ body[data-typing] :is(.dock, .bottom-nav) { visibility: hidden; }
   .bottom-nav, .floor-veil { display: none; }
   :root { --nav-h: 0px; --nav-bottom: 20px; }
   h1 { font-size: 46px; }
-  .session-head { margin-top: 0; padding-top: 14px; }
+  .session-head { top: 10px; margin-top: 0; padding-top: 14px; }
+  .session-glass { border: 1px solid var(--line); border-radius: 28px; }
   .session-top h1 { font-size: 26px; }
   .day-tabs { max-width: 620px; margin-inline: 0; padding-inline: 0; }
   #train-page { max-width: 720px; margin-inline: auto; }

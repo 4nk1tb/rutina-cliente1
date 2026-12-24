@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { currentExercise, dayParts, dayTab, effortText, estimateMinutes, isRestDay, nextSet, plannedSets, plural, restText, suggestDay, weekdayOf } from '../plan.js';
+import { WEEK_HINTS, currentExercise, dayParts, dayTab, effortText, estimateMinutes, goalText, isRestDay, nextSet, plannedSets, plural, repsText, restShort, restText, sentence, suggestDay, upcoming, weekdayOf } from '../plan.js';
 import { defaultRoutineData } from '../default-routine.js';
 import { ROUTINE_TEMPLATES } from '../routine-templates.js';
 
@@ -94,4 +94,36 @@ test('targets read as plain Spanish and personal notes are left untouched', () =
   assert.deepEqual([45, 60, 150, 180].map(restText), ['45 s', '1 min', '2 min 30 s', '3 min']);
   assert.deepEqual([0, 1, 2].map(count => plural(count, 'récord', 'récords')), ['0 récords', '1 récord', '2 récords']);
   for (const day of defaultRoutineData.days) for (const exercise of day.exercises) assert.doesNotMatch(effortText(exercise.rir), /rir/i);
+});
+
+test('repetitions, goals and rests read the way a coach would say them', () => {
+  assert.deepEqual(['8-12', '8 – 12', '6 a 8', '10', '1', 10].map(repsText), ['8 a 12 repeticiones', '8 a 12 repeticiones', '6 a 8 repeticiones', '10 repeticiones', '1 repetición', '10 repeticiones']);
+  assert.deepEqual(['30 s por lado', 'Hasta donde puedas', '', undefined].map(repsText), ['30 s por lado', 'Hasta donde puedas', '', '']);
+  assert.equal(goalText({ sets: 3, reps: '8-12' }), '3 series de 8 a 12');
+  assert.equal(goalText({ sets: 1, reps: '1' }), '1 serie de 1');
+  assert.equal(goalText({ sets: 2, reps: '30 s por lado' }), '2 series · 30 s por lado');
+  assert.equal(goalText({ sets: 4 }), '4 series');
+  assert.deepEqual([45, 60, 90, 120, 150, 180].map(restShort), ['45 s', '1 min', '1:30', '2 min', '2:30', '3 min']);
+  assert.equal(sentence('deja 2 repeticiones sin hacer'), 'Deja 2 repeticiones sin hacer');
+  assert.equal(sentence('él'), 'Él');
+  assert.equal(sentence(''), '');
+});
+
+test('what comes after today names the day and never lands on a rest day', () => {
+  const plan = routine('Lunes • Torso', 'Martes • Pierna', 'Miércoles • Descanso', 'Sábado • Brazo');
+  assert.deepEqual(upcoming(plan, 0, on(1)), { index: 1, offset: 1, when: 'Mañana' });
+  assert.deepEqual(upcoming(plan, 0, on(2)), { index: 3, offset: 4, when: 'El sábado' });
+  assert.deepEqual(upcoming(plan, 0, on(6)), { index: 0, offset: 2, when: 'El lunes' });
+  assert.deepEqual(upcoming(routine('Miércoles • Pierna'), 0, on(3)), { index: 0, offset: 7, when: 'El miércoles' }, 'a single day comes back next week');
+  const loose = routine('Full body A', 'Descanso', 'Full body B');
+  assert.deepEqual(upcoming(loose, 0), { index: 2, offset: 2, when: 'Después' });
+  assert.deepEqual(upcoming(loose, 2), { index: 0, offset: 1, when: 'Después' });
+  assert.equal(upcoming(routine('Descanso')), null);
+  assert.equal(upcoming(routine('Domingo • Descanso')), null);
+  assert.equal(upcoming(null), null);
+});
+
+test('the hint of every week is free of jargon', () => {
+  assert.deepEqual(Object.keys(WEEK_HINTS), ['1', '2', '3', '4', '5', '6']);
+  for (const hint of Object.values(WEEK_HINTS)) assert.doesNotMatch(hint, /\b(RIR|RPE|MEV|MRV|deload|rest-pause|drop-?set|1RM)\b/i);
 });

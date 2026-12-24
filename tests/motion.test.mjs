@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createMotion } from '../motion.js';
+import { SPRINGS, TRAVEL, createMotion, spring } from '../motion.js';
 
 function event(type, values = {}) {
   return Object.assign(new Event(type), values);
@@ -218,4 +218,104 @@ test('a repeated record celebration cancels its predecessor even after cancellat
   motion.record(badge);
   assert.equal(badge.animations[1].cancellations, 1);
   assert.equal(badge.animations[2].cancellations, 0);
+});
+
+const samples = curve => Array.from({ length: 401 }, (_, i) => curve.at(i / 400));
+
+test('every spring lands exactly on its place after a rebound of 3 to 8 %, and quick gestures take 0.17 to 0.22 s', () => {
+  for (const [name, { zeta, v0, ms }] of Object.entries(SPRINGS)) {
+    const values = samples(spring(zeta, v0)), rebound = Math.max(...values) - 1;
+    assert.ok(rebound >= .0295 && rebound <= .08, `${name} rebounds ${(rebound * 100).toFixed(1)} %`);
+    assert.deepEqual([values[0], values.at(-1)], [0, 1]);
+    assert.ok(Math.abs(values.at(-2) - 1) < .012, `${name} does not jump at the end`);
+    if (name !== 'sheet') assert.ok(ms >= 170 && ms <= 220, `${name} lasts ${ms} ms`);
+    const steps = values.slice(1).map((value, i) => value - values[i]);
+    assert.ok(Math.max(...steps) > 2.5 * Math.abs(steps[200]), `${name} is not a straight line`);
+  }
+});
+
+test('what arrives is already moving; a spring at rest starts from zero speed', () => {
+  assert.equal(spring(SPRINGS.snap.zeta).speed(0), 0);
+  assert.equal(spring(SPRINGS.thrown.zeta, SPRINGS.thrown.v0).speed(0), 5);
+  const thrown = samples(spring(SPRINGS.thrown.zeta, SPRINGS.thrown.v0)), quiet = samples(spring(SPRINGS.snap.zeta));
+  assert.ok(thrown[20] > 3 * quiet[20]);
+});
+
+test('changing page is one movement: the old one speeds up and the new one lands in the same direction', () => {
+  globalThis.getComputedStyle ??= () => ({ transform: 'none', opacity: '1' });
+  const x = frame => Number(frame.transform.match(/translate\((-?[\d.]+)px/)[1]);
+  const screen = () => {
+    const node = element();
+    return Object.assign(node, { dataset: {}, style: { cssText: 'color: red', transform: '' }, querySelectorAll: () => [], getBoundingClientRect: () => ({ left: 0, top: 0, width: 390, height: 800, bottom: 800, right: 390 }) });
+  };
+  for (const direction of [1, -1]) {
+    const motion = createMotion(new Root(), new Media()), old = screen(), fresh = screen();
+    const picture = motion.leave(old);
+    motion.page(fresh, direction, picture);
+    const out = old.animations[0].frames.map(x), arriving = fresh.animations[0].frames.map(x);
+    assert.equal(Math.sign(out.at(-1)), -direction, 'it leaves by the side the new one pushes from');
+    assert.equal(Math.sign(arriving[0]), direction);
+    assert.equal(Math.abs(out.at(-1)), TRAVEL.page.out);
+    assert.equal(arriving.at(-1), 0);
+    const half = Math.floor(out.length / 2);
+    assert.ok(Math.abs(out.at(-1) - out[half]) > 1.3 * Math.abs(out[half]), 'it accelerates outwards');
+    const middle = Math.floor(arriving.length / 2);
+    assert.ok(Math.abs(arriving[0] - arriving[middle]) > 3 * Math.abs(arriving[middle] - arriving.at(-1)), 'the new one brakes as it lands');
+    assert.ok(fresh.animations[0].options.delay < old.animations[0].options.duration, 'both are on screen at once');
+    assert.equal(old.inert, true, 'what leaves cannot be touched');
+  }
+});
+
+test('what leaves gives everything back when it ends, even if the animation is cut short', async () => {
+  const motion = createMotion(new Root(), new Media());
+  const old = Object.assign(element(), { dataset: {}, style: { cssText: 'color: red' }, getBoundingClientRect: () => ({ left: 0, top: 0, width: 390, height: 800 }) });
+  motion.depart(motion.leave(old), { x: -80, exit: 110 });
+  assert.equal(old.dataset.leaving, '');
+  motion.cancelAll();
+  assert.equal('leaving' in old.dataset, false);
+  assert.equal(old.inert, false);
+  assert.equal(old.style.cssText, 'color: red');
+});
+
+test('with reduced motion or a keyboard nothing is photographed, thrown or rolled', () => {
+  const keyboard = new Root(), motions = [createMotion(new Root(), new Media(true)), createMotion(keyboard, new Media())];
+  keyboard.dispatchEvent(event('keydown', { key: 'Tab' }));
+  for (const motion of motions) {
+    const page = Object.assign(element(), { dataset: {}, getBoundingClientRect: () => ({ left: 0, top: 0, width: 390, height: 800 }) });
+    assert.equal(motion.leave(page), null);
+    motion.pop(page);
+    motion.words(Object.assign(element(), { ownerDocument: {} }));
+    motion.spark(page, page);
+    assert.equal(page.animations.length, 0);
+    let folded = 0;
+    motion.accordion(Object.assign(element(), { firstElementChild: element() }), false, () => { folded++; });
+    assert.equal(folded, 1, 'the content is folded at once');
+  }
+});
+
+test('the clock only touches the digits that change', () => {
+  const motion = createMotion(new Root(), new Media());
+  const digit = text => Object.assign(element(), { textContent: text });
+  const clock = { dataset: { text: '1:30' }, children: ['1', ':', '3', '0'].map(digit), ownerDocument: {} };
+  motion.roll(clock, '1:29');
+  assert.deepEqual(clock.children.map(slot => slot.textContent), ['1', ':', '2', '9']);
+  assert.deepEqual(clock.children.map(slot => slot.animations.length), [0, 0, 1, 1]);
+  motion.roll(clock, '1:29');
+  assert.deepEqual(clock.children.map(slot => slot.animations.length), [0, 0, 1, 1], 'the same second is not played twice');
+});
+
+test('an accordion never opens past its content and tells when it has finished folding', async () => {
+  const motion = createMotion(new Root(), new Media()), inner = element(), body = Object.assign(element(), { firstElementChild: inner });
+  let folded = 0;
+  motion.accordion(body, true);
+  const rows = body.animations[0].frames.map(frame => parseFloat(frame.gridTemplateRows));
+  assert.deepEqual([rows[0], rows.at(-1)], [0, 1]);
+  assert.ok(Math.max(...rows) <= 1);
+  body.animations[0].finish();
+  await Promise.resolve(); await Promise.resolve();
+  motion.accordion(body, false, () => { folded++; });
+  assert.equal(folded, 0);
+  body.animations[1].finish();
+  await Promise.resolve(); await Promise.resolve();
+  assert.equal(folded, 1);
 });

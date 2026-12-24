@@ -95,7 +95,16 @@ function timestamp(value, label) {
   return date.toISOString();
 }
 
-const normalizedName = name => name.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+const plainNames = new Map(); // A long history repeats the same few names thousands of times.
+function normalizedName(name) {
+  let plain = plainNames.get(name);
+  if (plain === undefined) {
+    plain = name.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+    if (plainNames.size > 5000) plainNames.clear();
+    plainNames.set(name, plain);
+  }
+  return plain;
+}
 const nameId = name => normalizedName(name).replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'ejercicio';
 function muscleGroup(value) {
   const clean = string(value, 20, 'El grupo muscular');
@@ -542,12 +551,41 @@ export function getExerciseHistory(state) {
   return [...groups.values()].map(group => ({ ...group, records: group.records.sort((a, b) => a.date.localeCompare(b.date) || String(a.finishedAt || '').localeCompare(String(b.finishedAt || '')) || String(a.sessionId || '').localeCompare(String(b.sessionId || ''))) }));
 }
 
-export function summarizeSession(session, priorSessions = [], legacyProgress = []) {
+/** The best marks each of these workouts had to beat, reading the history only once. */
+export function marksBefore(workouts, sessions = [], legacyProgress = []) {
+  const best = new Map(), answers = new Map(), held = [];
+  const note = (key, weight, estimatedRM) => {
+    if (!Number.isFinite(weight)) return;
+    const mark = best.get(key), rm = Number.isFinite(estimatedRM) ? estimatedRM : null;
+    if (!mark) { best.set(key, { weight, estimatedRM: rm }); return; }
+    if (weight > mark.weight) mark.weight = weight;
+    if (rm !== null && (mark.estimatedRM === null || rm > mark.estimatedRM)) mark.estimatedRM = rm;
+  };
+  const noteSession = session => { for (const exercise of session.exercises) { const { weight, estimatedRM } = exerciseStats(exercise); note(exerciseKey(exercise.name, exercise.weightMode), weight, estimatedRM); } };
+  const past = sessions.filter(session => session.finishedAt).map(session => ({ session, time: new Date(session.finishedAt).getTime() })).sort((a, b) => a.time - b.time);
+  const old = [...legacyProgress].sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+  let nextPast = 0, nextOld = 0;
+  for (const workout of [...workouts].sort((a, b) => new Date(a.startedAt) - new Date(b.startedAt))) {
+    const start = new Date(workout.startedAt), day = localDate(start);
+    held.splice(0).forEach(noteSession);
+    for (; nextPast < past.length && past[nextPast].time <= start.getTime(); nextPast++) {
+      const { session } = past[nextPast];
+      if (session.id === workout.id) held.push(session); // Nobody beats their own marks.
+      else noteSession(session);
+    }
+    for (; nextOld < old.length && old[nextOld].date <= day; nextOld++) note(exerciseKey(old[nextOld].name), old[nextOld].weight, estimateRM(old[nextOld].weight, old[nextOld].reps));
+    const marks = new Map();
+    for (const { name, weightMode: mode } of workout.exercises) { const key = exerciseKey(name, mode); if (best.has(key)) marks.set(key, { ...best.get(key) }); }
+    answers.set(workout, marks);
+  }
+  return answers;
+}
+
+export function summarizeSession(session, priorSessions = [], legacyProgress = [], marks = marksBefore([session], priorSessions, legacyProgress).get(session)) {
   let volume = 0;
   let sets = 0;
   let exerciseCount = 0;
   const records = [];
-  const history = new Map(getExerciseHistory({ sessions: priorSessions.filter(prior => prior.id !== session.id && prior.finishedAt && new Date(prior.finishedAt) <= new Date(session.startedAt)), legacyProgress: legacyProgress.filter(record => record.date <= localDate(new Date(session.startedAt))) }).map(group => [exerciseKey(group.name, group.weightMode), group.records]));
   const candidates = new Map();
   for (const exercise of session.exercises) {
     const stats = exerciseStats(exercise);
@@ -565,12 +603,10 @@ export function summarizeSession(session, priorSessions = [], legacyProgress = [
   }
   for (const [key, candidate] of candidates) {
     const { exercise, weight, estimatedRM } = candidate;
-    const previous = history.get(key) || [];
-    if (!previous.length) continue;
-    const weights = previous.map(record => record.weight).filter(Number.isFinite);
-    const rms = previous.map(record => record.estimatedRM).filter(Number.isFinite);
-    const weightPR = weights.length > 0 && weight > Math.max(...weights);
-    const rmPR = estimatedRM !== null && rms.length > 0 && estimatedRM > Math.max(...rms);
+    const mark = marks.get(key);
+    if (!mark) continue;
+    const weightPR = weight > mark.weight;
+    const rmPR = estimatedRM !== null && mark.estimatedRM !== null && estimatedRM > mark.estimatedRM;
     if (weightPR || rmPR) {
       records.push({ exerciseId: exercise.exerciseId, name: exercise.name, weightMode: weightMode(exercise.weightMode), weight, estimatedRM, type: weightPR ? 'weight' : 'estimatedRM' });
     }

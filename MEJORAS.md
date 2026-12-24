@@ -47,7 +47,7 @@ La pregunta de esta versión fue: ¿la entendería alguien que la abre por prime
 | --- | --- |
 | Había que buscar qué tocaba hacer | El siguiente paso está siempre abajo, en dorado: empezar, marcar la serie, descansar o terminar |
 | Todos los ejercicios desplegados | Uno abierto cada vez; al acabarlo se abre el siguiente |
-| «RIR 2», «1RM», «volumen» | «Deja 2 sin hacer», «peso máximo aproximado», «peso movido», con su explicación a un toque |
+| «RIR 2», «1RM», «volumen» | «Deja 2 sin hacer», «fuerza máxima», «peso movido», con su explicación a un toque |
 | Escribir el descanso, las series y el esfuerzo | Se eligen de una lista |
 | El día lo elegías tú | La app propone el que toca según lo último que entrenaste, y dice cuánto dura |
 | El descanso acababa en silencio | Campanada que se mezcla con la música, pantalla encendida mientras descansas y notificación opcional con el móvil bloqueado |

@@ -30,4 +30,10 @@ dialog[data-closing]:not([open]) { display: block; position: fixed; inset: 0; z-
   .live-dot { animation: none; }
   .toast { opacity: 0; transform: none; transition: opacity 120ms ease, visibility 0s 120ms; }
   .toast.visible { opacity: 1; transform: none; transition: opacity 120ms ease, visibility 0s; }
+  /* A touch answers by dimming instead of shrinking, and arrows turn at once. */
+  :is(.btn, .icon-btn, .profile-button, .day-tab, .mini-btn, .set-complete, .exercise-toggle, .exercise-progress-item, .history-open, .row-btn, .template-choice):not(:disabled) { transition-property: background-color, border-color, color, opacity; }
+  :is(.btn, .icon-btn, .profile-button, .day-tab, .mini-btn, .set-complete, .exercise-toggle, .exercise-progress-item, .history-open, .row-btn, .template-choice):not(:disabled):active { opacity: .7; transform: none; }
+  :is(.exercise-chevron, .fold > summary > .icon:last-child, .routine-day > summary > .icon, .bottom-nav [data-icon]) { transition: none; }
+  .bottom-nav > button:active > [data-icon] { opacity: .7; transform: none; }
+  .app-dialog, .share-dialog { transition: none; }
 }

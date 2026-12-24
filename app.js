@@ -1,5 +1,5 @@
 import { defaultRoutineData } from './default-routine.js';
-import { loadState, saveState, localDate, normalizeRoutine, getExerciseHistory, summarizeSession, createExport, importData, clearHistory, createDraftSets, suggestNextSet, markSetEdited, compareExerciseProgress, getPreviousExercise, estimateRM } from './data.js';
+import { loadState, saveState, localDate, normalizeRoutine, getExerciseHistory, summarizeSession, marksBefore, createExport, importData, clearHistory, createDraftSets, suggestNextSet, markSetEdited, compareExerciseProgress, getPreviousExercise, estimateRM } from './data.js';
 import { ROUTINE_TEMPLATES } from './routine-templates.js';
 import { renderShareCard, saveCanvas, downloadCanvas, copyCanvas, shareCanvas, isAppleMobile } from './share.js';
 import { createMotion } from './motion.js';
@@ -88,10 +88,7 @@ function recordOwner(session, record) {
   return session?.exercises.find(exercise => recordKey(exercise) === recordKey(record) && exercise.sets.some(set => set.done && (record.type === 'weight' ? set.weight : estimateRM(set.weight, set.reps)) === value))?.exerciseId;
 }
 const recordOf = (session, summary, entry) => summary.records.find(record => recordKey(record) === recordKey(entry) && recordOwner(session, record) === entry.exerciseId);
-function sessionSummary(session, source = state) {
-  const prior = source.sessions.filter(s => s.id !== session.id && new Date(s.finishedAt) < new Date(session.finishedAt || Date.now()));
-  return summarizeSession(session, prior, source.legacyProgress);
-}
+const sessionSummary = (session, source = state) => summarizeSession(session, source.sessions, source.legacyProgress);
 const bestOf = sets => sets.reduce((best, set) => !best || set.weight > best.weight || (set.weight === best.weight && set.reps > best.reps) ? set : best, null);
 const doneSets = entry => entry?.sets.filter(set => set.done) || [];
 const completedSets = session => session?.exercises.flatMap(doneSets) || [];
@@ -359,6 +356,7 @@ function liveBody(exercise, index) {
     <div class="exercise-facts">${facts(exercise, entry)}</div>${noteHTML(exercise)}`;
 }
 function facts(exercise, entry) {
+  if (!doneSets(entry).length) return '';
   const record = recordOf(state.activeSession, sessionSummary(state.activeSession), entry);
   return comparisonHTML(compareExerciseProgress(entry, lastExercise(exercise)), 'training-comparison') + (record ? `<span class="record-tag live-record">${icon('trophy')} ${recordText(record)}</span>` : '');
 }
@@ -455,8 +453,16 @@ function completeSet(index, at, fromRow) {
   if (missing) { askField(index, at, missing, fromRow); return; }
   const previousRecords = new Set(completing ? sessionSummary(state.activeSession).records.map(recordKey) : []);
   const total = totalSets(state.activeSession), before = completedSets(state.activeSession).length / total;
-  if (!commit(() => { set.done = completing; if (completing) suggestNextSet(entry.sets, at); })) return;
-  const next = nextSet(state.activeSession, exercise.id), origin = `${exercise.id}/${at}`;
+  const origin = `${exercise.id}/${at}`;
+  let next = null;
+  // The set and its rest are saved together: with a long history every save counts.
+  if (!commit(({ activeSession }) => {
+    set.done = completing;
+    if (completing) suggestNextSet(entry.sets, at);
+    next = nextSet(activeSession, exercise.id);
+    if (completing && next) planRest(activeSession, exercise);
+    else if (completing || restOrigin === origin) activeSession.restEndsAt = null;
+  })) return;
   restOver = false;
   if (completing && next) startRest(exercise, origin);
   else if (completing || restOrigin === origin) stopRest();
@@ -499,11 +505,15 @@ function removeSet(index) {
 
 // ---- The rest ----
 
+function planRest(session, exercise) {
+  session.restEndsAt = new Date(Date.now() + restSeconds(exercise) * 1000).toISOString();
+  session.restName = exercise.name;
+}
+/** The rest is already saved: from here on the clock, the sound and the notification know about it. */
 function startRest(exercise, origin = null) {
   restTotal = restSeconds(exercise);
   restOrigin = origin;
   restOver = false;
-  if (!commit(s => { s.activeSession.restEndsAt = new Date(Date.now() + restTotal * 1000).toISOString(); s.activeSession.restName = exercise.name; })) return;
   armRest();
   tick();
   if (offersPush()) setTimeout(askForPush, 700);
@@ -818,9 +828,10 @@ let historyShown = SHOWN;
 const newestFirst = source => [...source.sessions].sort((a, b) => new Date(b.finishedAt) - new Date(a.finishedAt));
 function renderHistory() {
   const source = reviewState || state, sessions = newestFirst(source), year = new Date().getFullYear();
+  const shown = sessions.slice(0, historyShown), marks = marksBefore(shown, source.sessions, source.legacyProgress);
   let month = '', html = '';
-  for (const session of sessions.slice(0, historyShown)) {
-    const date = new Date(session.finishedAt), key = localDate(date).slice(0, 7), summary = sessionSummary(session, source), name = dayParts(session.title).name;
+  for (const session of shown) {
+    const date = new Date(session.finishedAt), key = localDate(date).slice(0, 7), summary = summarizeSession(session, [], [], marks.get(session)), name = dayParts(session.title).name;
     if (key !== month) {
       html += `${month ? '</div>' : ''}<h2 class="month-title">${esc(date.toLocaleDateString('es-ES', { month: 'long', ...(date.getFullYear() === year ? {} : { year: 'numeric' }) }))}</h2><div class="history-list">`;
       month = key;
@@ -1179,7 +1190,7 @@ const ACTIONS = {
   'complete-set': button => completeSet(cardIndex(button), Number(button.closest('.set-row').dataset.setIndex), true),
   'add-set': button => addSet(cardIndex(button)),
   'remove-set': button => removeSet(cardIndex(button)),
-  'manual-rest': button => { startRest(currentDay().exercises[cardIndex(button)]); syncDock(); },
+  'manual-rest': button => { const exercise = currentDay().exercises[cardIndex(button)]; if (commit(s => planRest(s.activeSession, exercise))) startRest(exercise); syncDock(); },
   'dock-done': button => completeSet(numberOf(button, 'exercise'), numberOf(button, 'set'), false),
   'dock-edit': button => { const index = numberOf(button, 'exercise'); if (openExercise !== currentDay().exercises[index].id) openCard(index, true); askField(index, numberOf(button, 'set'), button.dataset.field); },
   'dock-open': button => openCard(numberOf(button, 'exercise'), true),

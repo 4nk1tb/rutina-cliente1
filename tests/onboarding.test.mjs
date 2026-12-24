@@ -86,7 +86,7 @@ class Dialog extends EventTarget {
   close() { this.open = false; this.dispatchEvent(new Event('close')); }
 }
 
-function setup({ missingTarget = false, replacementFocus = false, focusDuringStep = false, width = 390, height = 844 } = {}) {
+function setup({ missingTarget = false, replacementFocus = false, focusDuringStep = false, offerPlan = false, notice, width = 390, height = 844 } = {}) {
   const originalStorage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
   const values = new Map([['gym-log-v2', '{"existing":"training data must remain intact"}']]);
   const writes = [];
@@ -122,12 +122,13 @@ function setup({ missingTarget = false, replacementFocus = false, focusDuringSte
     onStep: key => {
       calls.push(`step:${key}`);
       if (focusDuringStep) target.focus();
-      return { target: missingTarget ? null : target, title: `< ${key} & Repite`, description: `Controles de ${key}`, name: key };
+      return { target: missingTarget ? null : target, offerPlan, title: `< ${key} & Repite`, description: `Controles de ${key}`, name: key };
     },
     onRestore: () => { calls.push('restore'); return replacementFocus ? replacement : null; },
     onComplete: () => calls.push('complete'),
     onChooseRoutine: () => calls.push('routine'),
     onTrain: () => calls.push('train'),
+    notice,
   });
   return {
     guide, dialog, trigger, replacement, target, calls, storage, values, writes, document, window, frames, observers,
@@ -316,6 +317,42 @@ test('completion preserves the current section and invokes its destination exact
     assert.equal(app.status(), 'completed');
     assert.equal(app.calls.filter(call => call === 'train').length, 1);
     assert.ok(!app.calls.includes('restore'));
+  } finally { app.restore(); }
+});
+
+test('someone new can swap the plan at the end of the guide instead of training with it', () => {
+  const app = setup({ offerPlan: true });
+  try {
+    app.guide.open('simple');
+    assert.doesNotMatch(app.dialog.innerHTML, /Elegir otro plan/, 'only once the plan has been seen');
+    for (let step = 1; step < 4; step++) app.click('next');
+    assert.match(app.dialog.innerHTML, /Elegir otro plan/);
+    assert.doesNotMatch(app.dialog.innerHTML, /Ir a entrenar/);
+    app.click('routine');
+    assert.equal(app.status(), 'completed');
+    assert.deepEqual(app.calls.filter(call => ['routine', 'complete', 'train', 'restore'].includes(call)), ['routine']);
+  } finally { app.restore(); }
+});
+
+test('the first sheet can carry a notice, such as installing the app before writing anything in it', () => {
+  let shown = 0;
+  const app = setup({ notice: () => { shown++; return '<p class="guide-install">Primero, ponla en tu pantalla de inicio</p>'; } });
+  try {
+    app.guide.open();
+    assert.match(app.dialog.innerHTML, /guide-install[\s\S]*Tutorial rápido/, 'before the two ways to start');
+    app.click('choose', 'simple');
+    assert.doesNotMatch(app.dialog.innerHTML, /guide-install/);
+    assert.equal(shown, 1);
+  } finally { app.restore(); }
+});
+
+test('a step about the dock leaves the page where it is, because the dock floats over it', () => {
+  const app = setup();
+  try {
+    app.target.closest = selector => selector === '#dock' ? app.target : null;
+    app.guide.open('simple');
+    assert.equal(app.target.scrollCount, undefined);
+    assert.ok(app.dialog.querySelector('.tour-spotlight').style.top, 'and still lights it');
   } finally { app.restore(); }
 });
 
