@@ -114,6 +114,6 @@ No hay compilación ni bibliotecas. Cada archivo tiene un trabajo:
 
 **Aspecto.** Los colores, el vidrio, los radios y las curvas son variables al principio de `app.css`. Las dos tipografías (Plus Jakarta Sans y Playfair Display cursiva) van incluidas en `fonts/`, con su licencia, para que la app funcione sin conexión.
 
-**Pruebas.** Cubren importaciones repetidas y erróneas, migración, recuperación, sesiones, estimaciones, récords, fechas, imágenes, movimiento, guías, sonido, uso sin conexión, cifrado de las notificaciones (con el ejemplo oficial de la norma) y el servidor de avisos. El recorrido completo también se ha comprobado en un navegador con tamaños de iPhone y de escritorio.
+**Pruebas.** Cubren el arranque en cada situación (alguien nuevo, con historial, con un entrenamiento a medias, con datos dañados), importaciones repetidas y erróneas, migración, recuperación, sesiones, estimaciones, récords, fechas, números con coma o con punto, la barra de abajo, gráficas, imágenes, movimiento, guías, sonido, uso sin conexión, cifrado de las notificaciones (con el ejemplo oficial de la norma) y el servidor de avisos. El recorrido completo se ha comprobado además en Chromium con tamaños de iPhone y de escritorio, y en WebKit para Linux, el motor de Safari: pantallas, transiciones, toques seguidos, sin conexión y movimiento reducido.
 
 **Pendiente.** Compartir, teclado, zonas seguras, sonido, pantalla encendida y notificaciones necesitan una prueba en un iPhone de verdad.

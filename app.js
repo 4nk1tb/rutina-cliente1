@@ -426,7 +426,7 @@ function startSession() {
     sets: createDraftSets(exercise.sets, lastExercise(exercise)?.sets || []),
   }));
   if (!exercises.length) return;
-  const old = motion.leave($('.day-view'), { copy: true });
+  const old = motion.leave($('#train-page'), { copy: true });
   if (!commit(s => { s.activeSession = { id: uid(), title: day.title, dayIndex: s.selectedDay, startedAt: new Date().toISOString(), finishedAt: null, notes: '', exercises, restEndsAt: null, restName: '' }; })) return;
   celebratedRecords.clear();
   restOver = false; restOrigin = null; weekShift = 0;
@@ -436,6 +436,7 @@ function startSession() {
   renderTrain();
   window.scrollTo({ top: 0, behavior: 'instant' });
   motion.content($('.day-view'), 0, old);
+  motion.rise($('.session-head'), -$('.session-head').offsetHeight); // It drops from its own edge instead of being there at once.
   motion.words($('#train-page h1'));
   tick();
   syncDock();
