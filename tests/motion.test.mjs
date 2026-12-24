@@ -360,16 +360,22 @@ test('the keyboard lifts a sheet once: more events leave it there, it falls from
   } finally { globalThis.innerHeight = before; }
 });
 
-test('the bar of the rest leaves the screen whole: glass that fades can flash on iOS', () => {
+test('the bar leaves the screen whole and comes back from outside: glass that fades can flash on iOS', () => {
   globalThis.getComputedStyle ??= () => ({ transform: 'none', opacity: '1' });
   const before = globalThis.innerHeight;
   globalThis.innerHeight = 800;
   try {
     const bar = Object.assign(element(), { dataset: {}, style: { cssText: '' }, hidden: false, getBoundingClientRect: () => ({ left: 12, top: 640, bottom: 710, width: 366, height: 70 }) });
-    createMotion(new Root(), new Media()).sink(bar);
+    const motion = createMotion(new Root(), new Media());
+    motion.sink(bar);
     const { frames } = bar.animations[0];
     assert.equal(bar.hidden, true);
     assert.ok(frames.every(frame => Number(frame.opacity) === 1));
     assert.ok(Number(frames.at(-1).transform.match(/translate\([^,]+, ?(-?[\d.]+)px/)[1]) > 800 - 640, frames.at(-1).transform);
+    bar.hidden = false;
+    motion.rise(bar);
+    const back = bar.animations.at(-1).frames;
+    assert.ok(back.every(frame => Number(frame.opacity) === 1));
+    assert.ok(Number(back[0].transform.match(/translate\([^,]+, ?(-?[\d.]+)px/)[1]) > 800 - 640, back[0].transform);
   } finally { globalThis.innerHeight = before; }
 });

@@ -310,19 +310,21 @@ export function createMotion(root, media = globalThis.matchMedia?.('(prefers-red
       if (text) for (const child of element.children) arrive(child, { y: 10, ms: 190, opacity: .2 });
     });
   }
+  /** How far a floating piece has to go to be out of the screen. */
+  const below = top => globalThis.innerHeight - top + 8;
   /** Hides a floating piece at once for the app and lets it drop out of the screen, whole: iOS 26 can flash
       white when glass, or what holds it, changes its opacity. */
   function sink(element) {
     if (!element || element.hidden) return;
     const token = leave(element);
     element.hidden = true;
-    if (token) depart(token, { y: globalThis.innerHeight - token.top + 8, exit: TRAVEL.page.exit, inPlace: true, fade: false });
+    if (token) depart(token, { y: below(token.top), exit: TRAVEL.page.exit, inPlace: true, fade: false });
   }
-  /** Brings it back from there. */
-  function rise(element, distance = 96) {
+  /** Brings it back from there, or from `distance` away. */
+  function rise(element, distance = null) {
     cancel(element);
     if (reduced()) { play(element, [{ opacity: 0 }, { opacity: 1 }], { duration: 100, easing: EASE }); return; }
-    arrive(element, { y: distance, opacity: 1, ms: 220 });
+    arrive(element, { y: distance ?? safely(() => below(element.getBoundingClientRect().top)) ?? 96, opacity: 1, ms: 220 });
   }
 
   // ---- Sets --------------------------------------------------------------------------
