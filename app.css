@@ -404,7 +404,7 @@ svg.icon { display: inline-block; width: 20px; height: 20px; vertical-align: mid
 .metric-card { padding: 16px; }
 .stat { display: flex; flex-direction: column; gap: 5px; min-width: 0; height: 100%; }
 .stat-label { color: var(--ink-2); font-size: 13px; font-weight: 550; line-height: 1.35; }
-.stat-value { margin-top: auto; font-size: 27px; font-weight: 750; line-height: 1.1; letter-spacing: -.045em; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.stat-value { margin-top: auto; font-size: 27px; font-weight: 750; line-height: 1.1; letter-spacing: -.045em; word-spacing: .1em; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .stat-unit { margin-left: 4px; color: var(--ink-2); font-size: 13px; font-weight: 600; letter-spacing: 0; }
 .dashboard-grid.three .stat-value { font-size: 22px; }
 .stats-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }

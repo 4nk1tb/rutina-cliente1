@@ -27,7 +27,7 @@ En cada publicación cambia el nombre de `CACHE_NAME` en `sw.js` y, si añades u
 ## Ponerla en el iPhone
 
 1. Abre la dirección en Safari.
-2. Pulsa **Compartir** y elige **Añadir a pantalla de inicio**.
+2. Pulsa **Compartir** (en iOS 26 suele estar dentro del botón de los tres puntos) y elige **Añadir a pantalla de inicio**.
 3. Ábrela desde el icono nuevo. Los entrenamientos se guardan en esa app, no en Safari: si ya tenías datos en Safari, usa antes **Perfil → Guardar una copia** y ábrela después en la app instalada con **Abrir un archivo**.
 
 ## Entrenar
