@@ -88,7 +88,7 @@ function recordOwner(session, record) {
   return session?.exercises.find(exercise => recordKey(exercise) === recordKey(record) && exercise.sets.some(set => set.done && (record.type === 'weight' ? set.weight : estimateRM(set.weight, set.reps)) === value))?.exerciseId;
 }
 const recordOf = (session, summary, entry) => summary.records.find(record => recordKey(record) === recordKey(entry) && recordOwner(session, record) === entry.exerciseId);
-const sessionSummary = (session, source = state) => summarizeSession(session, source.sessions, source.legacyProgress);
+function sessionSummary(session, source = state) { return summarizeSession(session, source.sessions, source.legacyProgress); }
 const bestOf = sets => sets.reduce((best, set) => !best || set.weight > best.weight || (set.weight === best.weight && set.reps > best.reps) ? set : best, null);
 const doneSets = entry => entry?.sets.filter(set => set.done) || [];
 const completedSets = session => session?.exercises.flatMap(doneSets) || [];
@@ -1444,4 +1444,17 @@ tick();
 if (shouldShowOnboarding(state)) onboarding.open();
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') tick(); });
 if (warnings.length) setTimeout(() => toast(warnings.join(' '), 'error'), 500);
-if ('serviceWorker' in navigator) window.addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch(() => {}));
+// A new version installs itself in the background and shows up on coming back to the app, never in the middle of a workout.
+if ('serviceWorker' in navigator) {
+  const workers = navigator.serviceWorker;
+  let installed = Boolean(workers.controller), renewed = false, checked = Date.now();
+  window.addEventListener('load', () => workers.register('./sw.js').catch(() => {}));
+  workers.addEventListener('controllerchange', () => { renewed ||= installed; installed = true; });
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState !== 'visible') return;
+    if (renewed && !state.activeSession && !$('dialog[open]')) { location.reload(); return; }
+    if (Date.now() - checked < 36e5) return;
+    checked = Date.now();
+    workers.getRegistration().then(found => found?.update()).catch(() => {});
+  });
+}
