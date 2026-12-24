@@ -537,7 +537,7 @@ svg.icon { display: inline-block; width: 20px; height: 20px; vertical-align: mid
 .avatar { display: grid; place-items: center; flex-shrink: 0; width: 58px; height: 58px; border-radius: 50%; background: var(--accent-fill); color: var(--accent-ink); font-size: 20px; font-weight: 750; letter-spacing: -.03em; }
 .switch-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 60px; padding: 8px 0; }
 .switch-row + .switch-row, .switch-row + .switch-group { border-top: 1px solid var(--line); }
-.switch-row.lead { margin: 0 -8px; padding: 10px 8px 10px 12px; }
+.switch-row.lead { margin: 0 -8px; padding: 10px 8px 10px 12px; border: 0; }
 .switch-row.lead > .icon { width: 40px; height: 40px; padding: 10px; border-radius: 14px; background: var(--lift); }
 .switch-row.lead > span { flex: 1; margin-left: -4px; }
 .switch-row small { color: var(--ink-2); font-size: 13px; font-weight: 500; line-height: 1.5; }

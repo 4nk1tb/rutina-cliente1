@@ -30,6 +30,7 @@ function harness(base = 'https://repite.test/gym/') {
         stores.set(name, {
           entries,
           async addAll(requests) {
+            assert.ok(Array.from(requests).every(request => request.cache === 'reload'), 'an update never mixes in files the browser already had');
             const urls = Array.from(requests, key);
             addedAssets.push(...urls);
             const responses = await Promise.all(urls.map(fetch));
@@ -53,22 +54,27 @@ function harness(base = 'https://repite.test/gym/') {
       return undefined;
     },
   };
+  const shown = [];
+  const windows = [];
+  const opened = [];
   const self = {
     location: new URL(base),
+    registration: { async showNotification(title, options) { shown.push({ title, ...options }); } },
     addEventListener(type, listener) { listeners.set(type, listener); },
     async skipWaiting() {
       skipWaitingCalls++;
       takeoverSnapshots.push(new Map([...stores].map(([name, cache]) => [name, [...cache.entries.keys()]])));
     },
-    clients: { async claim() { claimCalls++; claimSnapshots.push([...stores.keys()]); } },
+    clients: { async claim() { claimCalls++; claimSnapshots.push([...stores.keys()]); }, async matchAll() { return windows; }, async openWindow(url) { opened.push(url); } },
   };
-  const context = vm.createContext({ self, caches, fetch, URL });
+  class Request { constructor(path, { cache = 'default' } = {}) { this.url = key(path); this.cache = cache; } }
+  const context = vm.createContext({ self, caches, fetch, URL, Request });
   vm.runInContext(source, context, { filename: 'sw.js' });
   const cacheName = vm.runInContext('CACHE_NAME', context);
   const assets = Array.from(vm.runInContext('ASSETS', context));
 
   return {
-    base, caches, cacheName, assets, networkCalls, addedAssets, takeoverSnapshots, claimSnapshots,
+    base, caches, cacheName, assets, shown, windows, opened, networkCalls, addedAssets, takeoverSnapshots, claimSnapshots,
     get skipWaitingCalls() { return skipWaitingCalls; },
     get claimCalls() { return claimCalls; },
     setNetwork(handler) { network = handler; },
@@ -76,11 +82,12 @@ function harness(base = 'https://repite.test/gym/') {
       const cache = await caches.open(name);
       await cache.put(path, new Response(body));
     },
-    async dispatch(type, request) {
+    async dispatch(type, request, details = {}) {
       const pending = [];
       let response;
       let handled = false;
       listeners.get(type)({
+        ...details,
         request,
         waitUntil(promise) { pending.push(Promise.resolve(promise)); },
         respondWith(promise) { handled = true; response = Promise.resolve(promise); },
@@ -99,9 +106,10 @@ test('installation caches the complete shell before taking over', async () => {
   const worker = harness();
   await worker.dispatch('install');
   const required = [
-    './', './index.html', './app.css', './motion.css', './onboarding.css', './app.js', './motion.js', './onboarding.js', './onboarding-state.js', './data.js',
-    './default-routine.js', './routine-templates.js', './share.js', './manifest.webmanifest',
-    './favicon.svg', './repite-icon-180.png', './repite-icon-192.png', './repite-icon-512.png',
+    './', './index.html', './app.css', './motion.css', './onboarding.css',
+    './app.js', './ui.js', './plan.js', './data.js', './dock.js', './chart.js', './motion.js', './alarm.js', './push.js', './share.js', './onboarding.js', './onboarding-state.js', './default-routine.js', './routine-templates.js',
+    './fonts/plus-jakarta-sans-latin.woff2', './fonts/playfair-display-latin-italic.woff2',
+    './manifest.webmanifest', './favicon.svg', './repite-icon-180.png', './repite-icon-192.png', './repite-icon-512.png', './repite-icon-maskable-512.png',
   ];
   assert.deepEqual(worker.assets, required);
   assert.deepEqual(worker.addedAssets, required.map(path => new URL(path, worker.base).href));
@@ -200,4 +208,35 @@ test('non-GET and external requests are left to the browser', async () => {
   assert.equal(await worker.dispatch('fetch', worker.request('./submit', 'cors', 'POST')), undefined);
   assert.equal(await worker.dispatch('fetch', worker.request('https://another.test/module.js')), undefined);
   assert.deepEqual(worker.networkCalls, []);
+});
+
+test('the shell lists every module, style and font the app asks for', async () => {
+  const { assets } = harness();
+  const read = path => readFile(new URL(`../${path}`, import.meta.url), 'utf8');
+  const wanted = new Set();
+  for (const [, path] of (await read('index.html')).matchAll(/(?:src|href)="(?!https?:|#|data:)([^"]+)"/g)) wanted.add(`./${path.replace(/^\.\//, '')}`);
+  for (const file of assets.filter(path => path.endsWith('.js'))) for (const [, path] of (await read(file)).matchAll(/(?:from|import) '(\.\/[^']+)'/g)) wanted.add(path);
+  for (const file of assets.filter(path => path.endsWith('.css'))) for (const [, path] of (await read(file)).matchAll(/url\((?!data:|#)["']?([^"')]+)["']?\)/g)) wanted.add(`./${path.replace(/^\.\//, '')}`);
+  for (const { src } of JSON.parse(await read('manifest.webmanifest')).icons) wanted.add(`./${src}`);
+  assert.deepEqual([...wanted].filter(path => !assets.includes(path)), []);
+  for (const path of assets.slice(1)) assert.ok((await readFile(new URL(`../${path}`, import.meta.url))).length, `${path} exists`);
+});
+
+test('the end of a rest becomes a notification that sounds again every time', async () => {
+  const worker = harness();
+  const notification = { title: 'Te toca', body: 'Remo · serie 2 de 3', lang: 'es', tag: 'repite-descanso', silent: false, navigate: worker.base };
+  await worker.dispatch('push', undefined, { data: { json: () => ({ web_push: 8030, notification }) } });
+  const { title, body, tag, silent, renotify, data } = worker.shown[0];
+  assert.deepEqual({ title, body, tag, silent, renotify, data }, { title: 'Te toca', body: 'Remo · serie 2 de 3', tag: 'repite-descanso', silent: false, renotify: true, data: worker.base });
+});
+
+test('touching the notification goes back to the open app, or opens it', async () => {
+  const worker = harness();
+  let closed = 0, focused = 0;
+  const notification = { data: worker.base, close() { closed++; } };
+  await worker.dispatch('notificationclick', undefined, { notification });
+  assert.deepEqual(worker.opened, [worker.base]);
+  worker.windows.push({ async focus() { focused++; } });
+  await worker.dispatch('notificationclick', undefined, { notification });
+  assert.deepEqual([closed, focused, worker.opened.length], [2, 1, 1]);
 });

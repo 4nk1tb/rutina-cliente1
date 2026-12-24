@@ -519,11 +519,11 @@ function readDevice(win) {
 // Settings copy. It promises only what status().can says this phone does.
 export function describe({ can, device }) {
   if (!can.soundInApp) return { sound: 'Este navegador no puede reproducir el aviso.', awake: '', locked: '', note: '' };
-  const silent = device.ios ? ' Con el iPhone en modo silencio puede no oírse.' : '';
+  const silent = device.ios ? ' En modo silencio puede no oírse.' : '';
   return {
-    sound: `Suena con la app abierta y la pantalla encendida. Se mezcla con tu música, sin pausarla.${silent}`,
+    sound: `Con la app abierta y la pantalla encendida. No pausa tu música.${silent}`,
     awake: can.keepScreenOn
-      ? 'Así el aviso suena aunque dejes el móvil boca abajo. No lo bloquees con el botón lateral.'
+      ? 'Para que suene aunque dejes el móvil boca abajo. No lo bloquees con el botón lateral.'
       : device.ios ? 'Necesita iOS 18.4 o posterior.' : 'Este navegador no puede mantener la pantalla encendida.',
     locked: 'Solo si entrenas sin música. Al empezar cada descanso se pausa Spotify o Apple Music, y tendrás que darle al play después.',
     note: device.ios

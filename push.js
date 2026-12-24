@@ -9,6 +9,7 @@ const TAG = 'repite-descanso';
 const EARLY_MS = 1000; // What a push usually takes to reach the phone.
 const DECIDE_MS = 4000; // How long before the end it decides whether the notification is needed.
 const LOOKING_MS = 30000; // Touched a moment ago: the person is looking at the app.
+const HOUR = 3600000;
 
 const utf8 = text => new TextEncoder().encode(text);
 const join = (...parts) => { const all = new Uint8Array(parts.reduce((sum, part) => sum + part.length, 0)); let at = 0; for (const part of parts) { all.set(part, at); at += part.length; } return all; };
@@ -45,7 +46,7 @@ export function createPush({ window: win = globalThis, relay = RELAY, storage = 
   const isOn = () => Boolean(saved.on) && supported() && win.Notification.permission === 'granted';
 
   function status() {
-    return { offered: Boolean(relay), supported: supported(), permission: win.Notification?.permission ?? 'default', on: isOn() };
+    return { offered: Boolean(relay), supported: supported(), permission: win.Notification?.permission ?? 'default', on: isOn(), asked: Boolean(saved.asked) };
   }
 
   // ---- Who sends it: a key pair made on this phone, which can only write to this phone ----
@@ -67,12 +68,17 @@ export function createPush({ window: win = globalThis, relay = RELAY, storage = 
     if (current) await current.unsubscribe();
     return registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: mine });
   }
+  /** The signature of the sender. Apple does not want a new one more often than every hour, so it is kept for half a day. */
   async function pass(endpoint) {
-    const part = value => encode(utf8(JSON.stringify(value)));
-    const claims = `${part({ typ: 'JWT', alg: 'ES256' })}.${part({ aud: new URL(endpoint).origin, exp: Math.floor(now() / 1000) + 12 * 3600, sub: home })}`;
+    const aud = new URL(endpoint).origin, left = (saved.pass?.aud === aud && saved.pass.until - now()) || 0;
+    if (left > HOUR && left <= 12 * HOUR) return saved.pass.text;
+    const until = now() + 12 * HOUR, part = value => encode(utf8(JSON.stringify(value)));
+    const claims = `${part({ typ: 'JWT', alg: 'ES256' })}.${part({ aud, exp: Math.floor(until / 1000), sub: home })}`;
     const key = await crypto.subtle.importKey('jwk', saved.key, { name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign']);
     const signature = await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, key, utf8(claims));
-    return `vapid t=${claims}.${encode(signature)}, k=${encode(await identity())}`;
+    const text = `vapid t=${claims}.${encode(signature)}, k=${encode(await identity())}`;
+    save({ pass: { aud, until, text } });
+    return text;
   }
   /** iOS 18.4 and later show this by themselves (Declarative Web Push); the rest go through sw.js. */
   async function letter(target, { title, body }) {
@@ -90,7 +96,7 @@ export function createPush({ window: win = globalThis, relay = RELAY, storage = 
 
   /** Plain text on purpose: the browser sends it without asking the relay for permission first. */
   async function post(message) {
-    const answer = await win.fetch(relay, { method: 'POST', body: JSON.stringify({ id: saved.id, ...message }), keepalive: true });
+    const answer = await win.fetch(relay, { method: 'POST', body: JSON.stringify({ id: saved.id, sent: now(), ...message }), keepalive: true });
     return answer.json();
   }
   async function send(n, notice, at) {
@@ -103,6 +109,7 @@ export function createPush({ window: win = globalThis, relay = RELAY, storage = 
   /** Call it inside a tap: that is the only place where the phone asks. Resolves to 'ready', 'denied' or 'failed'. */
   async function enable(notice) {
     try {
+      save({ asked: true });
       if (await win.Notification.requestPermission() !== 'granted') return 'denied';
       if (!await send(order(), notice)) return 'failed';
       save({ on: true });
@@ -129,7 +136,7 @@ export function createPush({ window: win = globalThis, relay = RELAY, storage = 
   }
   /** Whoever is looking at the app already hears and sees the end: a banner on top would only be in the way. */
   function decide() {
-    if (!armed || doc.visibilityState !== 'visible' || now() - touched > LOOKING_MS || !covered()) return;
+    if (!armed || now() >= armed.end || doc.visibilityState !== 'visible' || now() - touched > LOOKING_MS || !covered()) return;
     armed.quiet = true;
     post({ n: order() }).catch(() => {});
   }
@@ -143,7 +150,14 @@ export function createPush({ window: win = globalThis, relay = RELAY, storage = 
     try { for (const shown of await (await nav.serviceWorker.getRegistration())?.getNotifications?.({ tag: TAG }) || []) shown.close(); } catch {}
   }
 
+  tidy();
   doc.addEventListener('visibilitychange', onVisibility);
   doc.addEventListener('pointerdown', () => { touched = now(); }, { capture: true, passive: true });
-  return { status, enable, disable, arm, cancel };
+  return { status, enable, disable, arm, cancel, later: () => save({ asked: true }) };
+}
+
+/** What the switch says about itself, from what this phone can do. */
+export function describePush({ supported, permission }, { ios, installed }) {
+  if (supported) return permission !== 'denied' ? 'Llega con el móvil bloqueado y con tu música puesta. Necesita internet.' : ios ? 'Las tienes desactivadas. Actívalas en Ajustes › Notificaciones › Repite.' : 'Las tienes bloqueadas en los ajustes del navegador.';
+  return ios ? installed ? 'Necesita iOS 16.4 o posterior.' : 'Primero pon Repite en tu pantalla de inicio y ábrela desde ahí.' : 'Este navegador no puede recibirlas.';
 }

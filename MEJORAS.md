@@ -14,7 +14,7 @@ El repositorio original tenía una aplicación web de un solo HTML, un plan fijo
 | Temporizador decrementado por intervalos | Hora de finalización persistida y recálculo al volver a la app |
 | Interfaz con muchas superficies y colores | Jerarquía compacta, temas claro/oscuro, acento cálido y navegación móvil |
 | Sin editor de rutina | Edición de días, ejercicios, series objetivo, descansos y grupos musculares |
-| Sin plantillas para elegir | Full body 2/3 días, torso/pierna 4 y push/pull/legs 3/6, revisables y editables |
+| Sin plantillas para elegir | Cuerpo entero (2/3 días), torso y pierna (4) y empuje, tirón y pierna (3/6), revisables y editables |
 | Sin distinguir carga de dos mancuernas | Peso individual, volumen de ambas y marcas separadas según el modo de registro |
 | Sin opción de empezar un historial nuevo | Borrado con confirmación, cancelación y copia exportable antes de borrar |
 | Sin resúmenes exportables | PNG transparente, tarjeta o foto; sesión, carga destacada y semana con fecha y @usuario |
@@ -38,3 +38,26 @@ La segunda revisión conserva composición, información y navegación. Refuerza
 Las transiciones de página duran 200 ms; completar una serie dibuja el check en 160 ms y actualiza la barra en 200 ms. El temporizador aparece y se retira con una transición de 220 ms. No hay efectos continuos ni animación de cifras. Cambiar el tema conserva el formulario de perfil sin guardar. Se comprueban navegación rápida, teclado, movimiento reducido y navegadores sin soporte de animaciones.
 
 El detector de Impeccable se ejecutó una vez. Se corrigieron las etiquetas pequeñas. Sus avisos de contraste mezclaban los tokens de impresión (`@media print`) con superficies oscuras: se revisaron las parejas de los dos temas por separado. Los bordes y sombras de los diálogos y el temporizador se conservan como límite y elevación de paneles superpuestos, dentro del diseño existente.
+
+## Versión 3: lista para publicar
+
+La pregunta de esta versión fue: ¿la entendería alguien que la abre por primera vez en el gimnasio, con una mano y sin leer nada? Sustituye el aspecto y el movimiento descritos arriba. Las funciones son las mismas, más el aviso del descanso.
+
+| Antes | Ahora |
+| --- | --- |
+| Había que buscar qué tocaba hacer | El siguiente paso está siempre abajo, en dorado: empezar, marcar la serie, descansar o terminar |
+| Todos los ejercicios desplegados | Uno abierto cada vez; al acabarlo se abre el siguiente |
+| «RIR 2», «1RM», «volumen» | «Deja 2 sin hacer», «peso máximo aproximado», «peso movido», con su explicación a un toque |
+| Escribir el descanso, las series y el esfuerzo | Se eligen de una lista |
+| El día lo elegías tú | La app propone el que toca según lo último que entrenaste, y dice cuánto dura |
+| El descanso acababa en silencio | Campanada que se mezcla con la música, pantalla encendida mientras descansas y notificación opcional con el móvil bloqueado |
+| Avisos que tapaban la pantalla | Lo que pasa se ve donde pasa: la serie, la barra y el récord |
+| La guía tapaba lo que explicaba | La luz viaja de un control al siguiente y el texto queda al lado |
+
+**Aspecto.** Tarjetas translúcidas sobre una luz difusa que nunca se queda quieta, bordes de 1 px con brillo arriba y botones de píldora. Plus Jakarta Sans para la interfaz y Playfair Display cursiva para las palabras destacadas. El dorado significa «ahora»; el verde, «hecho».
+
+**Movimiento.** Muelles calculados, no curvas fijas: gestos de 0,17 a 0,22 s con un rebote del 3 al 8 %. Una pantalla empuja a la siguiente, la serie marcada viaja hasta el descanso y los títulos entran palabra por palabra. Con «Reducir movimiento» todo eso se convierte en fundidos.
+
+**Lo que una web no puede hacer en un iPhone.** Sonar encima de la música de otra app con el móvil bloqueado. Por eso existe el servidor de avisos de `aviso/`: con él, el iPhone muestra una notificación del sistema.
+
+**Siguiente validación.** Un entrenamiento completo con un iPhone de verdad: sonido con auriculares, móvil boca abajo, notificación bloqueado, teclado y compartir a Fotos.

@@ -1,10 +1,10 @@
 # Repite
 
-Aplicación de entrenamiento para uso personal y entre amigos. Es una web instalable, con datos guardados en el dispositivo y sin servicios de pago, cuentas obligatorias ni APIs externas.
+Tu entrenamiento, serie a serie. Es una web que se instala en el móvil como una app más: sin cuentas, sin anuncios, sin servicios de pago y con los datos guardados solo en el dispositivo.
 
 ## Plan personal incluido
 
-El plan original es **Bear Mode · Reinicio 6 días**: seis sesiones de lunes a sábado, con el domingo libre, para volver tras un parón con prioridad en brazos, pecho, cuádriceps y gemelos. Está en `default-routine.js`. `rutinas/bear-mode-reinicio.json` es la misma rutina para importarla desde **Perfil → Importar** sin esperar a una publicación.
+El plan original es **Bear Mode · Reinicio 6 días**: seis sesiones de lunes a sábado, con el domingo libre, para volver tras un parón con prioridad en brazos, pecho, cuádriceps y gemelos. Está en `default-routine.js`. `rutinas/bear-mode-reinicio.json` es la misma rutina para importarla desde **Perfil → Abrir un archivo** sin esperar a una publicación.
 
 ## Arrancar en local
 
@@ -14,54 +14,77 @@ Necesitas Node.js 24 o una versión compatible con los comandos de prueba. No ha
 npm run dev
 ```
 
-Abre http://127.0.0.1:4173. Para comprobar el diseño desde un teléfono de la misma red, ejecuta `npm run dev -- --host` y abre la IP local del ordenador, puerto 4173. Algunas funciones del navegador, como instalar, compartir archivos y escribir PNG en el portapapeles, necesitan HTTPS o localhost. Para el uso en iPhone, utiliza la web publicada con HTTPS y Safari → Compartir → Añadir a pantalla de inicio.
+Abre http://127.0.0.1:4173. Para comprobar el diseño desde un teléfono de la misma red, ejecuta `npm run dev -- --host` y abre la IP local del ordenador, puerto 4173. Algunas funciones del navegador, como instalar, compartir archivos, copiar imágenes o recibir notificaciones, necesitan HTTPS o localhost.
 
 ## Publicar en GitHub Pages
 
 La app se sirve directamente, sin compilación. En **Settings → Pages**, selecciona **Deploy from a branch**, la rama **main** y **/(root)**. El archivo `.nojekyll` evita el procesamiento de Jekyll. Al subir cambios a esa rama, GitHub publica la nueva versión.
 
-La dirección de este repositorio es `https://4nk1tb.github.io/rutina-cliente1/`. Las rutas y el service worker funcionan dentro de ese subdirectorio. La publicación debe finalizar correctamente antes de utilizar el enlace.
+La dirección de este repositorio es `https://4nk1tb.github.io/rutina-cliente1/`. Las rutas y el service worker funcionan dentro de ese subdirectorio.
 
-Para trasladar los datos de la vista previa local a la web publicada, exporta una **Copia completa** desde Perfil e impórtala en la nueva dirección. Cada navegador y origen conserva sus propios datos.
+En cada publicación cambia el nombre de `CACHE_NAME` en `sw.js` y, si añades un archivo a la app, ponlo en su lista `ASSETS` (una prueba avisa si falta alguno). Quien ya tenga la app instalada descarga la versión nueva al abrirla y la ve la siguiente vez que entra.
+
+## Ponerla en el iPhone
+
+1. Abre la dirección en Safari.
+2. Pulsa **Compartir** y elige **Añadir a pantalla de inicio**.
+3. Ábrela desde el icono nuevo. Los entrenamientos se guardan en esa app, no en Safari: si ya tenías datos en Safari, usa antes **Perfil → Guardar una copia** y ábrela después en la app instalada con **Abrir un archivo**.
 
 ## Entrenar
 
-La primera visita ofrece **Tutorial rápido** (4 pasos), **Guía detallada** (7 pasos) o **Entrar sin guía**. La elección o el cierre se recuerdan en ese navegador; las actualizaciones no fuerzan el recorrido a usuarios con datos anteriores. Desde **Perfil → Guías de Repite** puedes repetir cualquiera de los dos.
+La primera visita ofrece **Tutorial rápido** (4 pasos), **Guía detallada** (7 pasos) o entrar directamente. Señalan los controles reales sin iniciar nada ni tocar tus datos. Se repiten cuando quieras en **Perfil → Ayuda**.
 
-El recorrido abre las pantallas reales y resalta sus controles con explicaciones breves. No inicia sesiones ni modifica rutina, historial o temporizador de entrenamiento. Si aún no hay registros, explica dónde aparecerán. Puedes avanzar, retroceder o salir; al tocar un control de la app sales de la guía para utilizarlo. La guía completa también señala el inicio de sesión, el @usuario y las copias locales.
+La barra de abajo tiene siempre el siguiente paso en dorado: empezar, marcar la serie que toca, descansar o terminar. Lo hecho se ve en verde.
 
-1. Selecciona un día y pulsa **Empezar entrenamiento**.
-2. Registra peso y repeticiones por serie. Se muestran las series del entrenamiento anterior como referencia. Se admite 0 kg para ejercicios sin carga externa.
-3. Pulsa el botón de completar: comienza automáticamente el descanso. Puedes añadir 30 segundos, terminar el descanso o añadir y quitar series.
-   La siguiente serie se prepara con el mismo peso y repeticiones. Los campos que ya hayas editado, incluso si los borraste, se conservan. Al empezar un entrenamiento se sugieren los datos de la última sesión del mismo ejercicio y modo de peso; sin historial, los introduces una vez.
-4. **Terminar sesión** permite revisar y guardar duración, series, volumen y récords. Solo cuentan las series completadas.
-5. La sesión queda en Historial y se abre el editor de imagen. Elige una foto opcional, un PNG transparente o una tarjeta redondeada; guarda, copia o comparte la imagen según el soporte del navegador.
-   En iPhone/iPad, **Guardar imagen** abre el menú del sistema: elige **Guardar imagen** para añadirla a Fotos. La web no puede escoger Fotos ni confirmar ese destino automáticamente. Si no se pueden compartir archivos, el PNG se descarga; si el menú falla, aparece **Descargar PNG** como alternativa. En escritorio se descarga directamente.
+1. Elige el día (la app propone el que toca) y pulsa **Empezar entrenamiento**.
+2. Cada serie viene con el peso y las repeticiones de la última vez. Cámbialos si hace falta y marca la serie. Se admite 0 kg para ejercicios sin carga.
+3. El descanso empieza solo. Puedes añadir 30 segundos o saltarlo. La siguiente serie copia el peso y las repeticiones que acabas de hacer, salvo lo que ya hayas escrito tú.
+4. **Terminar entrenamiento** enseña el resumen antes de guardar: duración, series, peso movido y récords. Solo cuentan las series marcadas.
+5. Queda en **Historial**. Desde ahí puedes compartirlo como tarjeta, imagen sin fondo o sobre una foto tuya, en tres formatos y dos tonos. En el iPhone, el menú del sistema también la guarda en Fotos.
+
+## El aviso al acabar el descanso
+
+Se ajusta en **Perfil → Al acabar el descanso**. Lo que puede hacer una web en un iPhone, según la documentación y el código de Safari:
+
+| Situación | Qué pasa |
+| --- | --- |
+| App abierta, con o sin música | Suena una campanada que se mezcla con la música, sin pausarla. En modo silencio puede no oírse. |
+| Móvil boca abajo sin bloquear | Lo mismo: la app mantiene la pantalla encendida mientras descansas (iOS 18.4 o posterior). |
+| Móvil bloqueado y sin música | Opción «Sonar con el móvil bloqueado». Pausa Spotify o Apple Music al empezar cada descanso. |
+| Móvil bloqueado y con música | Solo con una **notificación**, y para eso hace falta el servidor de avisos. |
+
+### Servidor de avisos (opcional)
+
+Un iPhone no deja que una web programe una notificación por su cuenta. La carpeta [`aviso/`](aviso/README.md) contiene un servidor pequeño para la capa gratuita de Cloudflare. Guarda el mensaje cifrado hasta la hora, lo entrega a Apple o a Google y lo borra: no tiene claves, no puede leer el texto y no guarda datos de nadie.
+
+Mientras `RELAY`, en `push.js`, esté vacío, la app no ofrece notificaciones y todo lo demás funciona igual.
 
 ## Rutina y progreso
 
 - Crea y edita días y ejercicios desde Rutina, importa una rutina de un entrenador o utiliza el plan original del repositorio. Cambiar el plan conserva el historial.
-- Puedes revisar y elegir plantillas editables: full body de 2 o 3 días, torso/pierna de 4 y push/pull/legs de 3 o 6 días.
+- Puedes elegir otro plan y cambiarlo a tu gusto: cuerpo entero (2 o 3 días), torso y pierna (4 días) o empuje, tirón y pierna (3 o 6 días).
+- La app propone el día que toca según lo último que entrenaste y tu calendario, y calcula cuánto durará.
 - Con dos mancuernas introduces el peso de una. El volumen cuenta ambas, y carga, récords y 1RM se muestran por mancuerna. Una sola mancuerna, una barra o una máquina utilizan carga total. Puedes elegir el modo en el editor; el historial mantiene el modo con el que se registró y no compara marcas entre modos distintos.
 - Peso máximo, volumen y 1RM aproximado se calculan por ejercicio. Epley se aplica a series de 1–12 repeticiones; una repetición utiliza el peso real. Es una estimación, no una marca medida.
 - Los récords comparan sesiones anteriores del mismo ejercicio. La primera sesión establece la referencia.
 - Durante el entrenamiento y en Progreso se compara la mejor serie con la última sesión del mismo ejercicio y modo de peso. Con la misma carga se muestra el cambio de repeticiones; con las mismas repeticiones, el cambio de carga. Si cambian ambas, se muestran los dos resultados sin afirmar una mejora. Los registros antiguos sin repeticiones no generan comparaciones inventadas.
 - Al superar un récord de carga o de 1RM estimado aparece un aviso breve y una insignia. El descanso empieza primero; desmarcar y volver a completar no repite la celebración. La insignia desaparece si se desmarca la serie que sostenía el récord.
 - El resumen semanal cuenta días reales del calendario local. Las siluetas resaltan el grupo muscular principal indicado en los ejercicios realizados; los registros sin grupo se conservan sin inventarlo.
+- Un entrenamiento guardado por error se puede borrar desde su detalle, sin tocar el resto del historial.
 - Los temas oscuro y claro se eligen en Perfil o con el botón del encabezado.
-- El @usuario guardado en Perfil se usa por defecto en los PNG, junto con la fecha del entrenamiento.
+- El @usuario de Perfil sale en las imágenes que compartes.
 
 ## Intercambio de datos
 
-En Perfil puedes exportar **Solo la rutina**, **Seguimiento y progresión** o **Copia completa**. Los archivos JSON tienen versión y se validan antes de importar. La fusión conserva sesiones distintas y evita duplicar importaciones repetidas.
+En **Perfil → Tus datos** puedes **Guardar una copia** completa, **Enviar mi rutina** o **Enviar mi historial**. Los archivos JSON tienen versión y se validan antes de importar. La fusión conserva sesiones distintas y evita duplicar importaciones repetidas.
 
-Al abrir un seguimiento, **Ver sin mezclar** permite revisar las gráficas y sesiones de un cliente o amigo sin añadirlo a tus datos. Esta consulta es temporal: conserva el archivo para volver a abrirlo.
+Al abrir el historial de otra persona, **Ver sin mezclar** permite revisar las gráficas y sesiones de un cliente o amigo sin añadirlo a tus datos. Esta consulta es temporal: conserva el archivo para volver a abrirlo.
 
 La app recupera la rutina y las cargas guardadas por la versión anterior (`customRoutineData` y `rutina-fuerza-elegante-v7-final`) cuando se abre en el mismo navegador y origen. También importa sus archivos JSON antiguos. Esos registros no tenían repeticiones ni sesiones completas: se mantienen como cargas antiguas y no se inventan volumen ni 1RM. Las claves originales se conservan; una fuente corrupta se copia para recuperación antes de guardar nuevos datos.
 
-Los datos no se sincronizan entre dispositivos. Exporta una copia completa para trasladarlos o recuperarlos. Las fotos elegidas se procesan localmente y no se almacenan en el historial.
+Los datos no se sincronizan entre dispositivos. Guarda una copia para trasladarlos o recuperarlos. Las fotos elegidas se procesan localmente y no se almacenan en el historial.
 
-En Perfil, **Borrar todo mi historial** abre una confirmación con **Cancelar**, **Exportar copia antes** y **Sí, borrar mi historial**. Elimina sesiones, cargas antiguas y copias de recuperación del navegador. Conserva rutina, perfil y sesión en curso. Para recuperar el historial después necesitas una copia exportada.
+**Borrar mi historial** pide confirmación y ofrece guardar antes una copia. Elimina entrenamientos, cargas antiguas y copias de recuperación. Conserva rutina, perfil y entrenamiento en marcha. Para recuperarlo después necesitas esa copia.
 
 ## Desarrollo y comprobaciones
 
@@ -69,12 +92,28 @@ En Perfil, **Borrar todo mi historial** abre una confirmación con **Cancelar**,
 npm test
 ```
 
-La lógica está separada en `data.js` (migración, cálculos e intercambio), `app.js` (interfaz), `share.js` (PNG), `default-routine.js` (plan original) y `routine-templates.js` (plantillas). No hay compilación ni bibliotecas de interfaz. Los diálogos utilizan el elemento nativo `dialog`.
+No hay compilación ni bibliotecas. Cada archivo tiene un trabajo:
 
-`motion.js` coordina transiciones breves de navegación y la respuesta al completar series mediante Web Animations API. Los datos y el temporizador se actualizan antes del efecto visual. Cambios rápidos cancelan animaciones anteriores; el teclado funciona de forma inmediata y movimiento reducido utiliza solo fundidos suaves. `motion.css` evita duplicar la entrada CSS de las páginas.
+| Archivo | Qué hace |
+| --- | --- |
+| `app.js` | Pantallas y acciones |
+| `data.js` | Migración, cálculos, importar y exportar |
+| `plan.js` | Qué día toca, siguiente serie, textos del plan |
+| `dock.js` | La barra de abajo |
+| `chart.js` | Gráficas |
+| `share.js` | Imágenes para compartir |
+| `alarm.js` | Sonido y pantalla encendida durante el descanso |
+| `push.js` y `aviso/` | Notificación con el móvil bloqueado |
+| `motion.js` y `motion.css` | Movimiento |
+| `onboarding.js`, `onboarding-state.js` y `onboarding.css` | Guías |
+| `default-routine.js` y `routine-templates.js` | Plan original y otros planes |
+| `ui.js` | Iconos y formatos |
+| `sw.js` | Uso sin conexión y notificaciones |
 
-`sw.js` almacena el conjunto completo de archivos para uso sin conexión. En localhost intenta la red primero para facilitar el desarrollo. Al publicar cambios, incrementa el nombre de caché del service worker para actualizar todos los módulos juntos.
+**Movimiento.** `motion.js` resuelve muelles de verdad y los reproduce con la Web Animations API: gestos de 0,17 a 0,22 s con un rebote del 3 al 8 %. Lo que sale acelera y lo que entra llega en la misma dirección; las palabras de los títulos entran cada 75 ms. Los datos y el temporizador cambian antes que el efecto. Con «Reducir movimiento» solo quedan fundidos y el fondo se para.
 
-Las pruebas cubren importaciones repetidas y erróneas, migración, recuperación, sesiones, estimaciones, récords, fechas, formatos de imagen y el inicio inmediato de compartir/copiar. Las vistas y el flujo de entrenamiento también se han comprobado en navegador con tamaños móviles y de escritorio. Compartir, copiar PNG, áreas seguras, teclado y uso en segundo plano quedan pendientes de una prueba física en iPhone; el temporizador se recalcula al volver a la app, pero esta versión no envía una alarma con la app cerrada.
+**Aspecto.** Los colores, el vidrio, los radios y las curvas son variables al principio de `app.css`. Las dos tipografías (Plus Jakarta Sans y Playfair Display cursiva) van incluidas en `fonts/`, con su licencia, para que la app funcione sin conexión.
 
-Publicar en App Store y las funciones de pago futuras pertenecen a una fase posterior. Esta versión permite probar y mejorar el producto como web instalable.
+**Pruebas.** Cubren importaciones repetidas y erróneas, migración, recuperación, sesiones, estimaciones, récords, fechas, imágenes, movimiento, guías, sonido, uso sin conexión, cifrado de las notificaciones (con el ejemplo oficial de la norma) y el servidor de avisos. El recorrido completo también se ha comprobado en un navegador con tamaños de iPhone y de escritorio.
+
+**Pendiente.** Compartir, teclado, zonas seguras, sonido, pantalla encendida y notificaciones necesitan una prueba en un iPhone de verdad.

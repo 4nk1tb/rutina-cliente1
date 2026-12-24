@@ -7,5 +7,5 @@
   // The app this relay answers to. Change it if you publish Repite at another address.
   "vars": { "ORIGIN": "https://4nk1tb.github.io" },
   "durable_objects": { "bindings": [{ "name": "PHONES", "class_name": "Phone" }] },
-  "exports": { "Phone": { "type": "durable-object", "storage": "sqlite" } }
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Phone"] }]
 }

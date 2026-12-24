@@ -4,6 +4,7 @@ import { ROUTINE_TEMPLATES } from './routine-templates.js';
 import { renderShareCard, saveCanvas, downloadCanvas, copyCanvas, shareCanvas, isAppleMobile } from './share.js';
 import { createMotion } from './motion.js';
 import { createAlarm, describe } from './alarm.js';
+import { createPush, describePush } from './push.js';
 import { createDock } from './dock.js';
 import { createChart, sparkline } from './chart.js';
 import { createOnboarding } from './onboarding.js';
@@ -19,6 +20,7 @@ const LIMITS = { weight: 5000, reps: 500, sets: 30, days: 31, exercises: 50 };
 const sheet = $('#app-dialog'), shareSheet = $('#share-dialog'), flare = $('.glow-flare');
 const motion = createMotion(document.documentElement);
 const alarm = createAlarm();
+const push = createPush({ covered: () => { const { enabled, sound } = alarm.status(); return enabled && sound === 'ready'; } });
 const dock = createDock($('#dock'), motion);
 
 let state;
@@ -51,6 +53,7 @@ let shownDate = localDate();
 let restTotal = 90;
 let restOrigin = null; // The set that started it: unchecking that set stops it.
 let restOver = false;
+let warnedOffline = false;
 let ticking = 0;
 let advancing = 0;
 let toastTimeout;
@@ -501,14 +504,44 @@ function startRest(exercise, origin = null) {
   restOrigin = origin;
   restOver = false;
   if (!commit(s => { s.activeSession.restEndsAt = new Date(Date.now() + restTotal * 1000).toISOString(); s.activeSession.restName = exercise.name; })) return;
-  alarm.arm(state.activeSession.restEndsAt, exercise.name);
+  armRest();
   tick();
+  if (offersPush()) setTimeout(askForPush, 700);
 }
 function stopRest() {
   if (state.activeSession?.restEndsAt) commit(s => { s.activeSession.restEndsAt = null; });
   restOrigin = null;
   alarm.cancel();
+  push.cancel();
   tick();
+}
+const nextUp = () => nextSet(state.activeSession, restOrigin ? restOrigin.split('/')[0] : openExercise);
+/** The sound of the app and, if the person wants it, a notification for when the phone is locked. */
+async function armRest() {
+  const { restEndsAt, restName } = state.activeSession, next = nextUp();
+  alarm.arm(restEndsAt, restName);
+  const ready = await push.arm(restEndsAt, next ? { title: 'Te toca', body: `${next.exercise.name} · serie ${next.setIndex + 1} de ${next.exercise.sets.length}` } : { title: 'Descanso terminado', body: 'No te quedan series.' });
+  if (ready || warnedOffline || document.visibilityState !== 'visible') return;
+  warnedOffline = true; // Once is enough: in a basement every rest would say it.
+  toast('Sin conexión: la notificación de este descanso no llegará.', 'error');
+}
+const offersPush = () => { const { offered, supported, permission, asked } = push.status(); return offered && supported && permission === 'default' && !asked; };
+/** Asked once, in the first rest: the only moment when it is clear what it is for. */
+function askForPush() {
+  if (!state.activeSession?.restEndsAt || document.querySelector('dialog[open]') || !offersPush()) return;
+  push.later();
+  showDialog({
+    label: 'Mientras descansas', title: '¿Te avisamos <em>cuando te toque?</em>',
+    body: '<p>Te llega una notificación al acabar cada descanso, aunque tengas el móvil bloqueado y música puesta.</p><p class="caption">Puedes cambiarlo cuando quieras en Perfil.</p>',
+    confirm: 'Activar avisos', cancel: 'Ahora no',
+    action: async () => { $('#dialog-confirm').disabled = true; await enablePush(); if (sheet.open) closeDialog(); },
+  });
+}
+async function enablePush() {
+  const { ios } = alarm.status().device, result = await push.enable({ title: 'Avisos activados', body: 'Así sabrás cuándo acaba cada descanso.' });
+  if (result === 'ready') { if (alarm.status().mode === 'locked') alarm.setMode('mix'); if (state.activeSession?.restEndsAt) armRest(); }
+  toast(result === 'ready' ? 'Avisos activados. Te hemos mandado uno de prueba.' : result === 'denied' ? describePush({ ...push.status(), permission: 'denied' }, { ios }) : 'No se pudo activar. Mira si tienes conexión y prueba otra vez.', result === 'ready' ? '' : 'error');
+  return result === 'ready';
 }
 function endRest(late) {
   commit(s => { s.activeSession.restEndsAt = null; });
@@ -546,7 +579,7 @@ function dockModel() {
   if (session?.restEndsAt) {
     const left = Math.max(1, Math.ceil((new Date(session.restEndsAt) - Date.now()) / 1000));
     restTotal = Math.max(restTotal, left);
-    const next = nextSet(session, restOrigin ? restOrigin.split('/')[0] : openExercise);
+    const next = nextUp();
     const same = next?.exercise.name === session.restName;
     return { key: 'rest', state: 'rest', left, total: restTotal, label: left <= 10 ? 'Prepárate' : 'Descansa', hint: !next ? '' : same ? `Después, serie ${next.setIndex + 1}${missingField(next.set) ? '' : ` · ${setText(next.set)}`}` : `Después, ${next.exercise.name}` };
   }
@@ -601,7 +634,7 @@ const switchRow = (setting, title, detail, checked, { disabled = false, symbol =
 function sessionMenu() {
   showDialog({
     label: dayParts(state.activeSession.title).name, title: 'Tu <em>entrenamiento.</em>',
-    body: `${row('finish-session', 'check', 'Terminar ahora', 'Se guardan las series que has marcado.')}${switchRow('sound', 'Sonido al acabar el descanso', '', alarm.status().enabled, { symbol: 'bell' })}${row('discard-session', 'trash', 'Descartar entrenamiento', 'Se borra lo de hoy. Tu historial se queda.', { look: 'danger' })}`,
+    body: `${row('finish-session', 'check', 'Terminar ahora', 'Se guardan las series que has marcado.')}${switchRow('sound', 'Sonido al acabar el descanso', '', alarm.status().enabled, { symbol: 'bell' })}${push.status().offered && push.status().supported ? switchRow('push', 'Notificación al acabar', 'Aunque tengas el móvil bloqueado', push.status().on, { symbol: 'phone' }) : ''}${row('discard-session', 'trash', 'Descartar entrenamiento', 'Se borra lo de hoy. Tu historial se queda.', { look: 'danger' })}`,
   });
 }
 function discardSession() {
@@ -977,14 +1010,21 @@ function renderSettings() {
   segment('theme-choice');
 }
 function restPanel() {
-  const status = alarm.status(), { enabled, keepAwake, mode, can } = status, text = describe(status);
+  const status = alarm.status(), { enabled, keepAwake, mode, can } = status, text = describe(status), notice = push.status();
   return `<section class="settings-panel" id="rest-panel"><h2>Al acabar el descanso</h2>
+    ${notice.offered ? switchRow('push', 'Notificación', describePush(notice, status.device), notice.on, { disabled: !notice.supported || notice.permission === 'denied' }) : ''}
     ${switchRow('sound', 'Sonido', text.sound, enabled && can.soundInApp, { disabled: !can.soundInApp })}
-    <div class="switch-group" ${enabled ? '' : 'hidden'}>${switchRow('awake', 'Pantalla encendida mientras descansas', text.awake, keepAwake && can.keepScreenOn, { disabled: !can.keepScreenOn })}${switchRow('locked', 'Sonar con el móvil bloqueado', text.locked, mode === 'locked')}</div>
-    <button class="btn secondary small wide" data-action="test-sound" ${enabled && can.soundInApp ? '' : 'hidden'}>${icon('bell')} Probar el sonido</button>${text.note ? `<p class="caption">${esc(text.note)}</p>` : ''}</section>`;
+    <div class="switch-group" ${enabled ? '' : 'hidden'}>${switchRow('awake', 'Pantalla encendida mientras descansas', text.awake, keepAwake && can.keepScreenOn, { disabled: !can.keepScreenOn })}${notice.on ? '' : switchRow('locked', 'Sonar con el móvil bloqueado', text.locked, mode === 'locked')}</div>
+    <button class="btn secondary small wide" data-action="test-sound" ${enabled && can.soundInApp ? '' : 'hidden'}>${icon('bell')} Probar el sonido</button>${text.note && !notice.offered ? `<p class="caption">${esc(text.note)}</p>` : ''}</section>`;
+}
+async function changePush(input) {
+  if (!input.checked) push.disable();
+  else { input.disabled = true; input.checked = await enablePush(); input.disabled = false; }
+  if (input.isConnected && $('#rest-panel')?.contains(input)) $('#rest-panel').outerHTML = restPanel();
 }
 function changeSetting(input) {
   const { setting } = input.dataset, on = input.checked;
+  if (setting === 'push') { changePush(input); return; }
   if (setting === 'sound') { alarm.setEnabled(on); if (on) alarm.unlock(); }
   if (setting === 'awake') alarm.setKeepAwake(on);
   if (setting === 'locked') alarm.setMode(on ? 'locked' : 'mix');
@@ -1280,7 +1320,7 @@ $('#timer-skip').addEventListener('click', () => { stopRest(); restOver = true; 
 $('#timer-add').addEventListener('click', () => {
   if (!state.activeSession?.restEndsAt) return;
   restTotal += 30;
-  if (commit(s => { s.activeSession.restEndsAt = new Date(new Date(s.activeSession.restEndsAt).getTime() + 30000).toISOString(); })) alarm.arm(state.activeSession.restEndsAt, state.activeSession.restName);
+  if (commit(s => { s.activeSession.restEndsAt = new Date(new Date(s.activeSession.restEndsAt).getTime() + 30000).toISOString(); })) armRest();
   tick();
 });
 
@@ -1386,9 +1426,9 @@ motion.keyboard();
 state.selectedDay = dayForNow();
 if (state.activeSession?.restEndsAt) {
   restTotal = Math.max(restTotal, Math.ceil((new Date(state.activeSession.restEndsAt) - Date.now()) / 1000));
-  alarm.arm(state.activeSession.restEndsAt, state.activeSession.restName);
 }
 navigate('train', false);
+if (state.activeSession?.restEndsAt) armRest();
 tick();
 if (shouldShowOnboarding(state)) onboarding.open();
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') tick(); });
