@@ -5,6 +5,10 @@ export const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '
 export const num = (value, digits = 1) => Number(value || 0).toLocaleString('es-ES', { maximumFractionDigits: digits });
 /** Weights keep their quarter kilos: 61.25 is a real plate combination, 61,3 is not. */
 export const kilos = value => num(value, 2);
+/** A number as someone types it: the comma and the point are the same. Nothing typed is null; what is not a number is NaN. */
+export const typed = text => { const clean = text.trim().replace(',', '.'); return clean === '' ? null : /^(\d+\.?\d*|\.\d+)$/.test(clean) ? Number(clean) : NaN; };
+/** The number back in its field: with a comma and without dots between the thousands, so that it can be typed over. */
+export const inField = value => String(value ?? '').replace('.', ',');
 export const setText = set => `${set.weight ? `${kilos(set.weight)} kg` : 'Sin peso'} × ${set.reps}`;
 export const dateLabel = (value, options = {}) => new Date(/^\d{4}-\d{2}-\d{2}$/.test(value) ? `${value}T12:00:00` : value).toLocaleDateString('es-ES', { day: 'numeric', month: 'short', ...options }).replace(/^(\p{L}+), /u, '$1 '); // «jueves 24 de diciembre»
 export const uid = () => globalThis.crypto?.randomUUID?.() || `id-${Date.now()}-${Math.random().toString(36).slice(2)}`;

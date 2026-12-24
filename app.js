@@ -10,7 +10,7 @@ import { createChart, sparkline } from './chart.js';
 import { createOnboarding } from './onboarding.js';
 import { shouldShowOnboarding } from './onboarding-state.js';
 import { WEEK_HINTS, currentExercise, dayParts, dayTab, effortText, estimateMinutes, goalText, isRestDay, nextSet, plannedSets, plural, repsText, restShort, restText, sentence, suggestDay, trainableExercises, upcoming, weekdayOf } from './plan.js';
-import { $, $$, dateLabel, durationLabel, esc, icon, kilos, muscleLabels, num, setText, timeLabel, uid } from './ui.js';
+import { $, $$, dateLabel, durationLabel, esc, icon, inField, kilos, muscleLabels, num, setText, timeLabel, typed, uid } from './ui.js';
 
 const TITLE = document.title;
 const ORDER = ['train', 'progress', 'history', 'routine', 'settings'];
@@ -349,8 +349,8 @@ function liveBody(exercise, index) {
   return `${goals(exercise, true)}${previous.length ? `<p class="previous-set">La última vez: <b>${previous.map(setText).join(', ')}</b></p>` : ''}
     <div class="set-table"><div class="set-labels" aria-hidden="true"><span></span><span>${exercise.weightMode === 'perDumbbell' ? 'Kg por mancuerna' : 'Peso (kg)'}</span><span>Repeticiones</span><span></span></div>
     ${entry.sets.map((set, at) => `<div class="set-row ${set.done ? 'is-done' : at === waiting ? 'is-next' : ''}" data-set-index="${at}"><span class="set-index">${at + 1}</span>
-      <label class="set-input"><span class="sr-only">Peso (${weightUnit(exercise)}) de la serie ${at + 1} de ${esc(exercise.name)}</span><input type="number" inputmode="decimal" min="0" max="${LIMITS.weight}" step="0.25" placeholder="kg" value="${set.weight ?? ''}" data-field="weight"></label>
-      <label class="set-input"><span class="sr-only">Repeticiones de la serie ${at + 1} de ${esc(exercise.name)}</span><input type="number" inputmode="numeric" min="1" max="${LIMITS.reps}" step="1" placeholder="${esc(exercise.reps || 'reps')}" value="${set.reps ?? ''}" data-field="reps"></label>
+      <label class="set-input"><span class="sr-only">Peso (${weightUnit(exercise)}) de la serie ${at + 1} de ${esc(exercise.name)}</span><input type="text" inputmode="decimal" autocomplete="off" maxlength="8" placeholder="kg" value="${inField(set.weight)}" data-field="weight"></label>
+      <label class="set-input"><span class="sr-only">Repeticiones de la serie ${at + 1} de ${esc(exercise.name)}</span><input type="text" inputmode="numeric" autocomplete="off" maxlength="4" placeholder="${esc(exercise.reps || 'reps')}" value="${inField(set.reps)}" data-field="reps"></label>
       <button class="set-complete" data-action="complete-set" aria-label="${set.done ? 'Desmarcar' : 'Completar'} serie ${at + 1} de ${esc(exercise.name)}" aria-pressed="${set.done}">${icon('check')}</button></div>`).join('')}</div>
     <div class="set-footer"><div class="stepper" role="group" aria-label="Series de ${esc(exercise.name)}"><button class="mini-btn" data-action="remove-set" aria-label="Quitar la última serie" ${entry.sets.length < 2 ? 'disabled' : ''}>${icon('minus')}</button><span>${plural(entry.sets.length, 'serie', 'series')}</span><button class="mini-btn" data-action="add-set" aria-label="Añadir una serie">${icon('plus')}</button></div><button class="mini-btn" data-action="manual-rest">${icon('clock')} Descansar ${timeLabel(restSeconds(exercise))}</button></div>
     <div class="exercise-facts">${facts(exercise, entry)}</div>${noteHTML(exercise)}`;
@@ -1256,8 +1256,8 @@ function editSet(input) {
   const index = cardIndex(input), row = input.closest('.set-row'), { field } = input.dataset, exercise = currentDay().exercises[index];
   const entry = entryOf(state.activeSession, exercise), set = entry?.sets[Number(row.dataset.setIndex)];
   if (!set) return;
-  const empty = input.value === '', value = empty ? null : Number(input.value);
-  const valid = empty ? !input.validity.badInput : field === 'weight' ? value >= 0 && value <= LIMITS.weight : Number.isInteger(value) && value >= 1 && value <= LIMITS.reps;
+  const value = typed(input.value), empty = value === null; // A number field of the browser would drop the comma, or not, depending on the phone.
+  const valid = empty || (field === 'weight' ? value >= 0 && value <= LIMITS.weight : Number.isInteger(value) && value >= 1 && value <= LIMITS.reps);
   input.setAttribute('aria-invalid', String(!valid || (empty && set.done)));
   if (set.done && (empty || !valid)) return;
   commit(() => {
@@ -1308,7 +1308,7 @@ document.addEventListener('focusout', event => {
   delete document.body.dataset.typing;
   if (!field.dataset?.field || field.getAttribute('aria-invalid') !== 'true' || !isCurrentActive()) return;
   const set = entryOf(state.activeSession, currentDay().exercises[cardIndex(field)])?.sets[Number(field.closest('.set-row').dataset.setIndex)];
-  if (set?.done) { field.value = set[field.dataset.field]; field.setAttribute('aria-invalid', 'false'); }
+  if (set?.done) { field.value = inField(set[field.dataset.field]); field.setAttribute('aria-invalid', 'false'); }
 });
 window.addEventListener('resize', () => drawChart());
 window.addEventListener('scroll', () => document.body.toggleAttribute('data-scrolled', window.scrollY > 6), { passive: true });
