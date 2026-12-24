@@ -3,45 +3,29 @@ import { loadState, saveState, localDate, normalizeRoutine, getExerciseHistory, 
 import { ROUTINE_TEMPLATES } from './routine-templates.js';
 import { renderShareCard, saveCanvas, downloadCanvas, copyCanvas, shareCanvas, isAppleMobile } from './share.js';
 import { createMotion } from './motion.js';
+import { createAlarm, describe } from './alarm.js';
+import { createDock } from './dock.js';
+import { createChart, sparkline } from './chart.js';
 import { createOnboarding } from './onboarding.js';
 import { shouldShowOnboarding } from './onboarding-state.js';
+import { WEEK_HINTS, currentExercise, dayParts, dayTab, effortText, estimateMinutes, goalText, isRestDay, nextSet, plannedSets, plural, repsText, restShort, restText, sentence, suggestDay, trainableExercises, upcoming, weekdayOf } from './plan.js';
+import { $, $$, dateLabel, durationLabel, esc, icon, kilos, muscleLabels, num, setText, timeLabel, uid } from './ui.js';
 
-const $ = (selector, parent = document) => parent.querySelector(selector);
-const $$ = (selector, parent = document) => [...parent.querySelectorAll(selector)];
-const uiMotion = createMotion(document.documentElement);
-const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
-const num = (value, digits = 1) => Number(value || 0).toLocaleString('es-ES', { maximumFractionDigits: digits });
-const dateLabel = (value, options = {}) => new Date(/^\d{4}-\d{2}-\d{2}$/.test(value) ? `${value}T12:00:00` : value).toLocaleDateString('es-ES', { day: 'numeric', month: 'short', ...options });
-const uid = () => globalThis.crypto?.randomUUID?.() || `id-${Date.now()}-${Math.random().toString(36).slice(2)}`;
-const muscleLabels = { pecho: 'Pecho', espalda: 'Espalda', hombros: 'Hombros', biceps: 'Bíceps', triceps: 'Tríceps', cuadriceps: 'Cuádriceps', isquios: 'Isquios', gluteos: 'Glúteos', gemelos: 'Gemelos', core: 'Core', otros: 'Otros' };
-const timeLabel = seconds => `${String(Math.floor(seconds / 60)).padStart(2, '0')}:${String(Math.max(0, Math.floor(seconds % 60))).padStart(2, '0')}`;
-const durationLabel = seconds => seconds >= 3600 ? `${Math.floor(seconds / 3600)} h ${Math.floor(seconds % 3600 / 60)} min` : `${Math.max(0, Math.floor(seconds / 60))} min`;
-const paths = {
-  dumbbell: '<path d="M7 8v8M4 9v6M17 8v8M20 9v6M7 12h10"/>',
-  chart: '<path d="M4 4v16h16M8 15l4-5 4 2 4-6"/>',
-  calendar: '<rect x="4" y="5" width="16" height="15" rx="3"/><path d="M8 3v4M16 3v4M4 10h16M8 14h2M14 14h2"/>',
-  list: '<path d="M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01"/>',
-  user: '<circle cx="12" cy="8" r="4"/><path d="M5 21v-2a7 7 0 0 1 14 0v2"/>',
-  check: '<path d="m5 12 4 4L19 6"/>',
-  close: '<path d="m6 6 12 12M18 6 6 18"/>',
-  plus: '<path d="M12 5v14M5 12h14"/>',
-  arrow: '<path d="M5 12h14m-5-5 5 5-5 5"/>',
-  back: '<path d="M19 12H5m5-5-5 5 5 5"/>',
-  share: '<path d="M12 15V3m-4 4 4-4 4 4M5 11v8a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-8"/>',
-  image: '<rect x="3" y="3" width="18" height="18" rx="4"/><circle cx="8" cy="8" r="1.5"/><path d="m3 17 6-6 4 4 3-3 5 5"/>',
-  sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1 1M18 18l1 1M5 19l1-1M18 6l1-1"/>',
-  moon: '<path d="M20 14a8 8 0 0 1-10-10A8.5 8.5 0 1 0 20 14Z"/>',
-  edit: '<path d="m14 5 5 5M4 20l5-1L20 8a3.5 3.5 0 0 0-5-5L4 14Z"/>',
-  trophy: '<path d="M8 3h8v7a4 4 0 0 1-8 0V3ZM8 5H4v3a4 4 0 0 0 4 4M16 5h4v3a4 4 0 0 1-4 4M12 14v6M8 21h8"/>',
-  download: '<path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/>',
-  clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
-};
-function icon(name) { return `<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths[name] || paths.dumbbell}</svg>`; }
+const TITLE = document.title;
+const ORDER = ['train', 'progress', 'history', 'routine', 'settings'];
+const DAY_KEY = 'repite-day';
+const BUSY = 'Tienes un entrenamiento en marcha. Cuando lo termines podrás cambiar tu rutina.';
+const LIMITS = { weight: 5000, reps: 500, sets: 30, days: 31, exercises: 50 };
+const sheet = $('#app-dialog'), shareSheet = $('#share-dialog'), flare = $('.glow-flare');
+const motion = createMotion(document.documentElement);
+const alarm = createAlarm();
+const dock = createDock($('#dock'), motion);
+
 let state;
 let warnings = [];
 let storageRecovery = null;
 try { ({ state, warnings, recovery: storageRecovery } = loadState(defaultRoutineData)); }
-catch { state = { schemaVersion: 2, routine: structuredClone(defaultRoutineData), sessions: [], activeSession: null, legacyProgress: [], profile: { displayName: '', handle: '' }, selectedDay: 0, week: 1, notes: '' }; warnings.push('No se pudo acceder al almacenamiento. Exporta tus datos antes de cerrar.'); }
+catch { state = { schemaVersion: 2, routine: structuredClone(defaultRoutineData), sessions: [], activeSession: null, legacyProgress: [], profile: { displayName: '', handle: '' }, selectedDay: 0, week: 1, notes: '' }; warnings.push('No se pudo abrir la memoria de este navegador. Guarda una copia de tus datos antes de cerrar.'); }
 // Adopt the explicit weight convention of known exercises in the original plan.
 // Completed and active sessions retain the convention captured when recorded.
 if (!state.activeSession) {
@@ -51,684 +35,1362 @@ if (!state.activeSession) {
     if (!exercise.weightMode && original?.weightMode) exercise.weightMode = original.weightMode;
   }
 }
+
+// What the person is looking at. None of it is training data.
 let route = 'train';
+let openExercise = null; // One exercise open at a time.
+const openFolds = new Set();
+let weekShift = 0; // 1 while looking at a workout of next week.
 let selectedExercise = null;
 let chartMetric = 'weight';
 let chartRange = 'all';
+let chart = null;
 let reviewState = null;
+let shownDate = localDate();
+// The rest in progress. Its end is saved with the session; these only live on screen.
+let restTotal = 90;
+let restOrigin = null; // The set that started it: unchecking that set stops it.
+let restOver = false;
+let ticking = 0;
+let advancing = 0;
 let toastTimeout;
 let dialogAction = null;
-let sharedSession = null;
-let sharePhoto = null;
+let dialogClosed = null;
+let share = null; // The session and the look of the image being made.
 let shareRender = Promise.resolve();
 let shareRevision = 0;
-let restTotal = 90;
 const invalidSetDrafts = new WeakMap();
 const shareButtons = ['share-native', 'share-download', 'share-copy', 'share-file-download'];
-const recordKey = exercise => JSON.stringify([exercise.name.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim(), exercise.weightMode || 'total']);
+
+const recordKey = exercise => JSON.stringify([plain(exercise.name).replace(/\s+/g, ' '), exercise.weightMode || 'total']);
 const celebrationKey = record => JSON.stringify([state.activeSession?.id, recordKey(record)]);
-function recordOwner(session, record) {
-  const value = record.type === 'weight' ? record.weight : record.estimatedRM;
-  return session?.exercises.find(exercise => recordKey(exercise) === recordKey(record) && exercise.sets.some(set => set.done && (record.type === 'weight' ? set.weight : estimateRM(set.weight, set.reps)) === value))?.exerciseId;
-}
 // A restored draft may already hold a record; opening it is not another celebration.
 const celebratedRecords = new Set(state.activeSession ? sessionSummary(state.activeSession).records.map(celebrationKey) : []);
 
-function toast(message, error = false) {
+function plain(text) { return String(text).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim(); }
+function toast(message, tone = '') {
   clearTimeout(toastTimeout);
-  $('#toast').textContent = message;
-  $('#toast').classList.toggle('error', error);
-  $('#toast').classList.add('visible');
-  toastTimeout = setTimeout(() => $('#toast').classList.remove('visible'), 4000);
+  const node = $('#toast');
+  node.textContent = message;
+  node.className = `toast visible ${tone}`;
+  toastTimeout = setTimeout(() => node.classList.remove('visible'), 4000);
 }
 function commit(change) {
   const previous = structuredClone(state);
   try { change(state); saveState(state); return true; }
-  catch (error) { state = previous; toast(error.message || 'No se pudo guardar. Exporta una copia de tus datos.', true); return false; }
+  catch (error) { state = previous; toast(error.message || 'No se pudo guardar. Haz una copia de tus datos en Perfil.', 'error'); return false; }
 }
-function currentDay() { return state.routine.days[state.selectedDay] || state.routine.days[0]; }
-function isCurrentActive() { return state.activeSession?.dayIndex === state.selectedDay; }
+function recordOwner(session, record) {
+  const value = record.type === 'weight' ? record.weight : record.estimatedRM;
+  return session?.exercises.find(exercise => recordKey(exercise) === recordKey(record) && exercise.sets.some(set => set.done && (record.type === 'weight' ? set.weight : estimateRM(set.weight, set.reps)) === value))?.exerciseId;
+}
+const recordOf = (session, summary, entry) => summary.records.find(record => recordKey(record) === recordKey(entry) && recordOwner(session, record) === entry.exerciseId);
 function sessionSummary(session, source = state) {
   const prior = source.sessions.filter(s => s.id !== session.id && new Date(s.finishedAt) < new Date(session.finishedAt || Date.now()));
   return summarizeSession(session, prior, source.legacyProgress);
 }
+const bestOf = sets => sets.reduce((best, set) => !best || set.weight > best.weight || (set.weight === best.weight && set.reps > best.reps) ? set : best, null);
+const doneSets = entry => entry?.sets.filter(set => set.done) || [];
+const completedSets = session => session?.exercises.flatMap(doneSets) || [];
+const totalSets = session => session.exercises.reduce((sum, entry) => sum + entry.sets.length, 0);
+const weightUnit = exercise => exercise.weightMode === 'perDumbbell' ? 'kg por mancuerna' : 'kg';
+const shortName = title => { const { group, focus, name } = dayParts(title); return group || focus || name; };
+const titleHTML = title => { const { group, focus, name } = dayParts(title); return group ? `<span>${esc(group)}</span> <em class="line">${esc(focus)}</em>` : `<em>${esc(name)}</em>`; };
+const recordText = record => record.type === 'weight' ? `Nuevo récord: ${kilos(record.weight)} ${weightUnit(record)}` : `Nueva fuerza máxima: ${num(record.estimatedRM)} ${weightUnit(record)}`;
+const elapsedText = session => durationLabel((Date.now() - new Date(session.startedAt)) / 1000);
+const stat = (label, value, unit = '') => `<div class="stat"><span class="stat-label">${label}</span><strong class="stat-value">${value}${unit ? `<small class="stat-unit">${unit}</small>` : ''}</strong></div>`;
+
+// ---- Theme and navigation ----
+
 function setTheme(theme, persist = true) {
   document.documentElement.dataset.theme = theme;
-  $('meta[name="theme-color"]').content = theme === 'light' ? '#f5f4ef' : '#171916';
+  $('meta[name="theme-color"]').content = theme === 'light' ? '#f1ece1' : '#0b0d0b';
   $('#theme-toggle').innerHTML = icon(theme === 'dark' ? 'sun' : 'moon');
   $('#theme-toggle').setAttribute('aria-label', theme === 'dark' ? 'Activar tema claro' : 'Activar tema oscuro');
-  $$('[data-action="theme"]').forEach(button => {
-    button.classList.toggle('active', button.dataset.value === theme);
-    button.setAttribute('aria-pressed', String(button.dataset.value === theme));
-  });
+  const choice = $(`#theme-choice [data-value="${theme}"]`);
+  if (choice) choose(choice);
   if (persist) { try { localStorage.setItem('repite-theme', theme); } catch {} }
 }
+/** One choice among a few: a pill travels to it. Options are [value, text, icon]. */
+const segmented = (id, label, action, options, current) => `<div class="segmented" id="${id}" role="group" aria-label="${label}"><span class="segment-pill" aria-hidden="true"></span>${options.map(([value, text, symbol]) => `<button data-action="${action}" data-value="${value}" class="${value === current ? 'active' : ''}" aria-pressed="${value === current}">${symbol ? icon(symbol) : ''}<span>${text}</span></button>`).join('')}</div>`;
+function segment(id, still = false) { const group = $(`#${id}`); if (group) motion.pill($('.segment-pill', group), $('.active', group), id, still); }
+function choose(button) {
+  for (const option of $$('button', button.parentElement)) { option.classList.toggle('active', option === button); option.setAttribute('aria-pressed', String(option === button)); }
+  segment(button.parentElement.id);
+}
 function navigate(next, scroll = true) {
-  const previous = route;
+  const previous = route, moving = previous !== next, page = $(`#${next}-page`);
+  const left = moving ? motion.leave($(`#${previous}-page`)) : null;
+  clearTimeout(advancing);
   route = next;
-  if (!['progress', 'history'].includes(route)) reviewState = null;
-  $$('.page').forEach(page => { page.hidden = page.id !== `${route}-page`; page.classList.toggle('active', !page.hidden); });
-  $$('[data-route]').forEach(button => {
-    button.classList.toggle('active', button.dataset.route === route);
-    if (button.closest('nav')) button.setAttribute('aria-current', button.dataset.route === route ? 'page' : 'false');
-  });
+  document.body.dataset.route = next;
+  if (!['progress', 'history'].includes(next)) reviewState = null;
+  if (next === 'train' && moving && state.activeSession) state.selectedDay = state.activeSession.dayIndex;
+  for (const element of $$('.page')) { element.hidden = element !== page; element.classList.toggle('active', element === page); }
+  for (const button of $$('button[data-route]')) {
+    button.classList.toggle('active', button.dataset.route === next);
+    if (button.closest('nav')) button.setAttribute('aria-current', button.dataset.route === next ? 'page' : 'false');
+  }
   renderPage();
   if (scroll) window.scrollTo({ top: 0, behavior: 'instant' });
-  if (previous !== next) {
-    const order = ['train', 'progress', 'history', 'routine', 'settings'];
-    uiMotion.page($(`#${route}-page`), Math.sign(order.indexOf(next) - order.indexOf(previous)) || 1);
-  }
+  if (moving) motion.page(page, ORDER.indexOf(next) - ORDER.indexOf(previous), left);
+  motion.pill($('.nav-pill'), $('.bottom-nav > .active'), 'nav');
+  syncDock();
+}
+/** The tab you are already on takes you home: today's workout, or the top of the page. */
+function goHome() {
+  if (selectedExercise) { closeExercise(); return; }
+  if (route === 'train' && !isCurrentActive()) { const day = dayForNow(false); if (day !== state.selectedDay || weekShift) { selectDay(day, 0); return; } }
+  window.scrollTo({ top: 0, behavior: motion.still() ? 'instant' : 'smooth' });
 }
 function renderPage() {
-  $('#profile-initial').textContent = state.profile.displayName ? state.profile.displayName.slice(0, 2).toUpperCase() : 'Tú';
+  $('#profile-initial').textContent = state.profile.displayName ? initials(state.profile.displayName) : 'Tú';
+  document.body.dataset.session = route === 'train' && isCurrentActive() ? 'open' : '';
   ({ train: renderTrain, progress: renderProgress, history: renderHistory, routine: renderRoutine, settings: renderSettings })[route]?.();
 }
-function pageHead(eyebrow, title, subtitle, action = '') {
-  return `<div class="page-head"><div><p class="eyebrow">${eyebrow}</p><h1>${title}</h1><p class="lede">${subtitle}</p></div>${action ? `<div class="head-actions">${action}</div>` : ''}</div>`;
+const initials = name => name.trim().split(/\s+/).slice(0, 2).map(word => word[0]).join('').toLocaleUpperCase('es');
+function pageHead(title, lede = '', eyebrow = '') {
+  return `<div class="page-head"><div>${eyebrow ? `<p class="eyebrow">${eyebrow}</p>` : ''}<h1>${title}</h1>${lede ? `<p class="lede">${lede}</p>` : ''}</div></div>`;
 }
-function stat(label, value, unit = '') { return `<div class="stat"><span class="stat-label">${label}</span><strong class="stat-value">${value}<small class="stat-unit">${unit}</small></strong></div>`; }
-function completedSets(session) { return session?.exercises.flatMap(ex => ex.sets.filter(set => set.done)) || []; }
-function weightUnit(exercise) { return exercise.weightMode === 'perDumbbell' ? 'kg por mancuerna' : 'kg'; }
-function comparisonHTML(comparison, exercise, extraClass = '') {
-  if (!comparison) return '';
-  const { kind, delta, current, previous } = comparison;
-  const unit = exercise.weightMode === 'perDumbbell' ? 'kg/ud.' : 'kg';
-  const series = set => `${num(set.weight)} ${unit} × ${set.reps} reps`;
-  let title;
-  if (kind === 'baseline') title = 'Tu primera referencia';
-  else if (kind === 'same') title = 'Misma carga y repeticiones';
-  else if (kind === 'reps') title = `Mismo peso, ${num(Math.abs(delta), 0)} ${Math.abs(delta) === 1 ? 'repetición' : 'repeticiones'} ${delta > 0 ? 'más' : 'menos'}`;
-  else if (kind === 'weight') title = `${num(Math.abs(delta))} ${unit} ${delta > 0 ? 'más' : 'menos'}, mismas repeticiones`;
-  else title = 'Peso y repeticiones diferentes';
-  const detail = previous ? `Mejor serie · Antes ${series(previous)} · Ahora ${series(current)}` : `Mejor serie: ${series(current)}`;
-  const context = extraClass === 'detail-comparison' ? `<span>${previous ? 'Última sesión frente a la anterior' : 'Última sesión registrada'}</span>` : '';
-  return `<div class="progress-comparison ${delta > 0 ? 'is-improvement' : ''} ${extraClass}">${context}<strong>${esc(title)}</strong><span>${esc(detail)}</span></div>`;
+/** A quiet drawer. It remembers whether it was open when the page is drawn again. */
+function fold(id, symbol, title, summary, body) {
+  return `<details class="fold" data-fold="${id}" ${openFolds.has(id) ? 'open' : ''}><summary>${icon(symbol)}<span>${title}</span>${summary ? `<small>${summary}</small>` : ''}${icon('down')}</summary><div class="fold-body"><div class="fold-inner">${body}</div></div></details>`;
 }
-function groupComparison(group) {
-  const records = group.records;
-  const asExercise = record => record ? { name: group.name, weightMode: group.weightMode, sets: [{ weight: record.weight, reps: record.reps, done: true }] } : null;
-  return compareExerciseProgress(asExercise(records.at(-1)), asExercise(records.at(-2)));
+function setFold(details, open) {
+  const body = $('.fold-body', details), id = details.dataset.fold;
+  if (open) { openFolds.add(id); delete details.dataset.folding; details.open = true; motion.accordion(body, true); }
+  else { openFolds.delete(id); details.dataset.folding = ''; motion.accordion(body, false, () => { if ('folding' in details.dataset) { details.open = false; delete details.dataset.folding; } }); }
+  if (open && id === 'days') motion.pill($('.day-pill'), $('.day-tab.active'), 'day', true);
 }
-function progressSource(source) {
-  const now = Date.now();
+const emptyState = (symbol, title, description, button = '') => `<div class="empty-state"><div class="empty-icon">${icon(symbol)}</div><h2>${title}</h2><p>${description}</p>${button}</div>`;
+
+// ---- Entrenar: which day ----
+
+function currentDay() { return state.routine.days[state.selectedDay] || state.routine.days[0]; }
+function isCurrentActive() { return Boolean(state.activeSession) && state.activeSession.dayIndex === state.selectedDay; }
+function todaySession(day) {
   const today = localDate();
-  return { ...source, sessions: source.sessions.filter(session => new Date(session.finishedAt).getTime() <= now), legacyProgress: source.legacyProgress.filter(record => record.date <= today) };
+  return state.sessions.filter(session => session.title === day.title && localDate(new Date(session.finishedAt)) === today).at(-1) || null;
 }
-function lastExercise(name, weightMode = 'total') {
-  return getPreviousExercise(state, name, weightMode, state.activeSession?.startedAt, state.activeSession?.id);
+const isUnfinished = day => !day.exercises.length && !/descanso|libre|recupera/i.test(day.title);
+/** live · done (saved today) · ready · rest (nothing to register, on purpose) · empty (nothing yet) */
+function dayMode(day) {
+  if (isCurrentActive()) return 'live';
+  if (isRestDay(day)) return isUnfinished(day) ? 'empty' : 'rest';
+  return todaySession(day) ? 'done' : 'ready';
 }
-function reviewBanner() {
-  return reviewState ? `<div class="info-box review-banner"><div><b>Revisando ${esc(reviewState.profile.displayName || reviewState.profile.handle || 'seguimiento importado')}</b><p class="caption">Vista de consulta. Estos datos no se han mezclado con los tuyos.</p></div><button class="btn secondary small" data-action="end-review">Volver a mis datos</button></div>` : '';
+/** A session decides first; then what was chosen by hand today; then the plan. */
+function dayForNow(manual = true) {
+  const { days } = state.routine;
+  if (state.activeSession) return Math.min(state.activeSession.dayIndex, days.length - 1);
+  if (manual) {
+    try { const saved = JSON.parse(localStorage.getItem(DAY_KEY)); if (saved?.date === localDate() && days[saved.index]) return saved.index; } catch {}
+  }
+  const suggestion = suggestDay(state.routine, state.sessions);
+  const done = suggestion.dated ? -1 : days.findIndex(day => todaySession(day));
+  return done >= 0 ? done : suggestion.index;
 }
-function weekStrip(source = state) {
-  const trained = new Set(source.sessions.map(s => localDate(new Date(s.finishedAt))));
-  const days = Array.from({ length: 7 }, (_, i) => { const date = new Date(); date.setDate(date.getDate() - 6 + i); return date; });
-  const count = days.filter(date => trained.has(localDate(date))).length;
-  return `<div class="week-strip">${days.map(date => `<div class="week-day ${trained.has(localDate(date)) ? 'trained' : ''}"><span>${esc(date.toLocaleDateString('es', { weekday: 'narrow' }))}</span><b>${trained.has(localDate(date)) ? icon('check') : date.getDate()}</b></div>`).join('')}</div><p class="caption">${count} ${count === 1 ? 'día entrenado' : 'días entrenados'} en los últimos 7 días</p>`;
+function rememberDay(index) {
+  try { if (index === null) localStorage.removeItem(DAY_KEY); else localStorage.setItem(DAY_KEY, JSON.stringify({ date: localDate(), index })); } catch {}
+}
+const isDated = () => state.routine.days.every(day => weekdayOf(day.title) !== null);
+function weekDate(weekday) {
+  const date = new Date();
+  date.setHours(12, 0, 0, 0);
+  date.setDate(date.getDate() - (date.getDay() + 6) % 7 + weekday + weekShift * 7);
+  return date;
+}
+function dayDate(day) { const weekday = weekdayOf(day.title); return weekday === null ? null : weekDate(weekday); }
+function doneThatWeek(day) {
+  const from = weekDate(0).setHours(0, 0, 0, 0), to = from + 7 * 86400000;
+  return state.sessions.some(session => session.title === day.title && new Date(session.finishedAt) >= from && new Date(session.finishedAt) < to);
+}
+function dayTabs() {
+  const dated = isDated(), today = localDate(), next = suggestDay(state.routine, state.sessions).index;
+  return `<div class="day-tabs ${dated ? '' : 'named'}" role="group" aria-label="Días de tu plan"><span class="day-pill" aria-hidden="true"></span>${state.routine.days.map((day, index) => {
+    const active = index === state.selectedDay, live = state.activeSession?.dayIndex === index, trained = !isRestDay(day) && doneThatWeek(day);
+    const date = dated ? weekDate(weekdayOf(day.title)) : null, isToday = dated ? localDate(date) === today : index === next;
+    const mark = live ? 'En marcha' : trained ? 'Hecho' : isRestDay(day) ? 'Descanso' : plural(trainableExercises(day).length, 'ejercicio', 'ejercicios');
+    const spoken = `${date ? dateLabel(date.toISOString(), { weekday: 'long', month: 'long' }) : ''} ${dayParts(day.title).name}, ${mark.toLowerCase()}`;
+    return `<button class="day-tab ${active ? 'active' : ''} ${isToday ? 'today' : ''} ${trained ? 'trained' : ''} ${live ? 'live' : ''}" data-action="select-day" data-day="${index}" aria-pressed="${active}" aria-label="${esc(spoken.trim())}"><span class="day-abbr">${esc(dayTab(day.title))}</span><span class="day-label">${dated ? trained && !live ? icon('check') : date.getDate() : mark}</span></button>`;
+  }).join('')}</div>`;
+}
+function selectDay(index, shift = weekShift) {
+  const from = state.selectedDay, moving = from !== index || shift !== weekShift;
+  const old = moving ? motion.leave($('.day-view'), { copy: true }) : null;
+  const side = shift !== weekShift ? shift - weekShift : index - from;
+  if (!commit(s => { s.selectedDay = index; })) return;
+  clearTimeout(advancing);
+  weekShift = shift;
+  openExercise = isCurrentActive() ? currentExercise(state.activeSession) : null;
+  rememberDay(index);
+  document.body.dataset.session = isCurrentActive() ? 'open' : '';
+  renderTrain();
+  if (moving) {
+    window.scrollTo({ top: 0, behavior: 'instant' });
+    motion.content($('.day-view'), side, old);
+    motion.words($('#train-page h1'), { x: 16 * Math.sign(side), y: 0, wait: old ? 40 : 0 });
+  }
+  syncDock();
+}
+/** «Mañana toca Pierna B · Cuádriceps y posterior.» A rest day in between is said too: it is part of the plan. */
+function nextText() {
+  const next = upcoming(state.routine, state.selectedDay);
+  if (!next) return '';
+  return `${next.offset > 1 && next.when !== 'Después' ? 'Mañana, descanso. ' : ''}${next.when} toca ${dayParts(state.routine.days[next.index].title).name}.`;
+}
+
+// ---- Entrenar: the page ----
+
+function dayEyebrow(day, mode) {
+  if (mode === 'done') return 'Hecho hoy';
+  const date = dayDate(day);
+  if (!date) return suggestDay(state.routine, state.sessions).index === state.selectedDay ? 'Siguiente en tu plan' : 'Otro día de tu plan';
+  const key = localDate(date), tomorrow = new Date(); tomorrow.setDate(tomorrow.getDate() + 1);
+  return `${key === localDate() ? 'Hoy, ' : key === localDate(tomorrow) ? 'Mañana, ' : ''}${dateLabel(date.toISOString(), { weekday: 'long', month: 'long' })}`;
+}
+function planPage(day, mode) {
+  const session = mode === 'done' ? todaySession(day) : null, date = dayDate(day);
+  const isToday = date ? localDate(date) === localDate() : false;
+  let head, body;
+  if (mode === 'rest') {
+    const notes = day.exercises.filter(item => item.note || item.name), weekday = sentence(dayParts(day.title).label || dayParts(day.title).name);
+    head = pageHead(`${isToday || !date ? 'Hoy' : esc(weekday)}, <em>descanso.</em>`, '', esc(date ? dayEyebrow(day, mode).replace(/^Hoy, /, '') : 'Tu plan'));
+    body = `<div class="rest-card">${icon('moon')}${notes.map(item => `<div>${item.name && !/^d[ií]a libre$/i.test(item.name) ? `<b>${esc(item.name)}</b>` : ''}<p>${esc(item.note || '')}</p></div>`).join('') || '<p>Hoy tu plan no tiene ejercicios. Descansar también cuenta.</p>'}</div>`;
+  } else if (mode === 'empty') {
+    head = pageHead(titleHTML(day.title), '', esc(dayEyebrow(day, mode)));
+    body = '<div class="rest-card"><p>Este día todavía está vacío.</p></div>';
+  } else {
+    const summary = session && sessionSummary(session);
+    const lede = summary ? `${durationLabel(summary.durationSeconds)} · ${plural(summary.sets, 'serie', 'series')} · ${num(summary.volume, 0)} kg movidos`
+      : `${plural(trainableExercises(day).length, 'ejercicio', 'ejercicios')} · ${plural(plannedSets(day), 'serie', 'series')} · unos ${estimateMinutes(day)} min`;
+    head = pageHead(titleHTML(day.title), lede, esc(dayEyebrow(day, mode)));
+    if (session) head += `<div class="button-row after-head"><button class="btn secondary" data-action="session-detail" data-id="${esc(session.id)}">Ver resumen</button><button class="btn secondary" data-action="share-session" data-id="${esc(session.id)}">${icon('share')} Compartir</button></div>`;
+    body = `<div class="exercise-list">${cards(day, mode, session)}</div>`;
+  }
+  const notes = String(state.notes || '').trim();
+  const again = mode === 'done' && !state.activeSession ? '<div class="quiet-row"><button class="btn subtle" data-action="start-session">Repetir este entrenamiento</button></div>' : '';
+  return `${dayTabs()}<div class="day-view">${head}${body}${again}<div class="folds">${weekFold()}${fold('notes', 'note', 'Mis notas', notes ? esc(notes.slice(0, 26)) + (notes.length > 26 ? '…' : '') : 'Vacías', notesField('Lo que quieras recordar de tu entrenamiento', state.notes))}</div></div>`;
+}
+function weekFold() {
+  const week = Math.min(6, Math.max(1, Number(state.week) || 1)), original = state.routine.name === defaultRoutineData.name;
+  return fold('week', 'calendar', 'Semana del plan', `${week} de 6`, `<label class="field compact"><span class="sr-only">Semana en la que estás</span><select id="plan-week">${[1, 2, 3, 4, 5, 6].map(value => `<option value="${value}" ${value === week ? 'selected' : ''}>Semana ${value}</option>`).join('')}</select></label><p class="caption" id="week-hint">${original ? WEEK_HINTS[week] : 'Marca en qué semana vas.'}</p>`);
+}
+const notesField = (placeholder, value) => `<label class="field"><span class="sr-only">Notas</span><textarea id="session-notes" placeholder="${placeholder}" maxlength="5000">${esc(value)}</textarea></label>`;
+function livePage(day) {
+  const session = state.activeSession, done = completedSets(session).length, total = totalSets(session), notes = String(session.notes || '').trim();
+  return `<header class="session-head"><span class="session-glass" aria-hidden="true"></span>
+      <div class="session-top"><div class="session-copy"><p class="eyebrow"><i class="live-dot"></i><span id="session-elapsed">${elapsedText(session)}</span></p><h1>${esc(dayParts(session.title).name)}</h1></div><button class="icon-btn" data-action="session-menu" aria-label="Opciones del entrenamiento">${icon('more')}</button></div>
+      <div class="session-progress"><div class="progress-track"><span style="transform:scaleX(${done / total})"></span></div><span id="session-count">${done} de ${plural(total, 'serie', 'series')}</span></div></header>
+    <div class="day-view"><div class="exercise-list">${cards(day, 'live', session)}</div>
+      <div class="folds">${fold('note', 'note', 'Nota de hoy', notes ? 'Escrita' : '', notesField('Cómo te has sentido, algo que recordar…', session.notes))}${fold('days', 'calendar', 'Ver otro día', '', dayTabs())}</div>
+      <div class="quiet-row"><button class="btn subtle" data-action="finish-session">Terminar ahora</button></div></div>`;
 }
 function renderTrain() {
-  const previousTabScroll = $('.day-tabs')?.scrollLeft || 0;
-  const day = currentDay();
-  const active = isCurrentActive() ? state.activeSession : null;
-  const done = completedSets(active);
-  const expected = active?.exercises.reduce((sum, ex) => sum + ex.sets.length, 0) || day.exercises.reduce((sum, ex) => sum + (ex.sets || 0), 0);
-  const activeSummary = active ? sessionSummary(active) : null;
-  const volume = activeSummary?.volume || 0;
-  const trainable = day.exercises.some(ex => ex.sets);
-  const title = day.title.split('•').slice(-1)[0].trim();
-  const startButton = active ? `<button class="btn primary" data-action="finish-session">Terminar sesión ${icon('check')}</button>` : state.activeSession ? '<button class="btn primary" data-action="resume-session">Volver a la sesión</button>' : trainable ? `<button class="btn primary" data-action="start-session">Empezar entrenamiento ${icon('arrow')}</button>` : '<button class="btn secondary" data-route="routine">Editar mi rutina</button>';
-  $('#train-page').innerHTML = pageHead(esc(dateLabel(new Date().toISOString(), { weekday: 'long', year: 'numeric' })), esc(title), active ? 'Una serie a la vez. Todo cuenta.' : 'Tu plan está listo. Hoy también cuenta.', startButton) + `
-    <div class="day-tabs" role="group" aria-label="Días de tu rutina">${state.routine.days.map((d, i) => `<button class="day-tab ${i === state.selectedDay ? 'active' : ''}" data-action="select-day" data-day="${i}" aria-pressed="${i === state.selectedDay}"><span class="day-abbr">${esc(d.title.split('•')[0].trim())}</span><span class="day-label">${d.exercises.filter(ex => ex.sets).length} ejercicios</span>${state.activeSession?.dayIndex === i ? '<span class="day-count">En curso</span>' : ''}</button>`).join('')}</div>
-    ${state.activeSession && !active ? `<div class="info-box">Tienes una sesión en curso: <b>${esc(state.activeSession.title)}</b>. <button class="btn subtle small" data-action="resume-session">Continuar</button></div>` : ''}
-    <div class="workout-layout"><div class="exercise-list">${day.exercises.map((ex, exIndex) => exerciseHTML(ex, exIndex, active, activeSummary)).join('')}</div>
-    <aside class="session-aside"><section class="panel session-hero"><div class="panel-heading"><span class="eyebrow">${active ? 'Sesión en curso' : 'Tu sesión'}</span><span class="badge">${active ? 'En marcha' : 'A tu ritmo'}</span></div><h2 class="session-title">${esc(title)}</h2><div class="stats-row">${stat('Series', `${done.length}<span class="muted">/${expected}</span>`)}${stat('Volumen', num(volume), ' kg')}</div><div class="session-progress"><div class="progress-track"><span style="transform:scaleX(${expected ? done.length / expected : 0})"></span></div><span class="caption">${active ? `${Math.round(expected ? done.length / expected * 100 : 0)} % completado` : 'Empieza para registrar tus series'}</span></div>${active ? `<div class="session-clock">${icon('clock')}<span id="session-elapsed">${durationLabel((Date.now() - new Date(active.startedAt)) / 1000)}</span></div><button class="btn subtle small" data-action="discard-session">Descartar sesión en curso</button>` : ''}</section>
-    <section class="panel"><h2 class="section-title">Tu constancia</h2>${weekStrip()}<button class="btn subtle small" data-route="progress">Ver mi progreso ${icon('arrow')}</button></section>
-    <section class="panel"><label class="field">Notas ${active ? 'de esta sesión' : 'personales'}<textarea id="session-notes" placeholder="Cómo te has sentido, algo que recordar…" maxlength="5000">${esc(active?.notes ?? state.notes)}</textarea></label><details><summary>Mi plan de 6 semanas</summary><label class="field">Semana<select id="plan-week">${[1, 2, 3, 4, 5, 6].map(w => `<option value="${w}" ${Number(state.week) === w ? 'selected' : ''}>${w}${weekLabel(w)}</option>`).join('')}</select></label><p class="caption">${weekHint()}</p><p class="caption">RIR: repeticiones que te quedan antes del fallo. Tu rutina puede indicar un objetivo.</p></details></section></aside></div>`;
-  if (active) day.exercises.forEach((exercise, exerciseIndex) => {
-    active.exercises.find(entry => entry.exerciseId === exercise.id)?.sets.forEach((set, setIndex) => {
-      for (const [field, value] of Object.entries(invalidSetDrafts.get(set) || {})) {
-        const input = $(`[data-exercise-index="${exerciseIndex}"] [data-set-index="${setIndex}"] [data-field="${field}"]`);
-        if (input) { input.value = value; input.setAttribute('aria-invalid', 'true'); }
-      }
-    });
+  const strip = $('.day-tabs')?.scrollLeft || 0, day = currentDay(), mode = dayMode(day);
+  if (mode === 'live' && !entryOf(state.activeSession, { id: openExercise })) openExercise = currentExercise(state.activeSession);
+  $('#train-page').innerHTML = mode === 'live' ? livePage(day) : planPage(day, mode);
+  if (mode === 'live') day.exercises.forEach((exercise, index) => restoreDrafts(exercise, index));
+  const tabs = $('.day-tabs'), active = $('.day-tab.active', tabs);
+  tabs.scrollLeft = strip;
+  if (active) {
+    const box = tabs.getBoundingClientRect(), tab = active.getBoundingClientRect();
+    if (tab.left < box.left + 12) tabs.scrollLeft -= box.left + 24 - tab.left;
+    else if (tab.right > box.right - 12) tabs.scrollLeft += tab.right - box.right + 24;
+    if (box.width) motion.pill($('.day-pill', tabs), active, 'day');
+  }
+}
+
+// ---- Entrenar: exercises ----
+
+const entryOf = (session, exercise) => session?.exercises.find(entry => entry.exerciseId === exercise.id) || null;
+const lastExercise = exercise => getPreviousExercise(state, exercise.name, exercise.weightMode || 'total', state.activeSession?.startedAt, state.activeSession?.id);
+const cardAt = index => $(`#train-page .exercise-card[data-exercise-index="${index}"]`);
+const indexOf = id => currentDay().exercises.findIndex(exercise => exercise.id === id);
+
+function cards(day, mode, session) {
+  let number = 0;
+  return day.exercises.map((exercise, index) => {
+    if (!exercise.sets) return `<article class="exercise-card is-note" data-exercise-index="${index}"><div class="note-item"><span class="exercise-status">${icon('note')}</span><div class="exercise-copy"><h2 class="exercise-name">${esc(exercise.name)}</h2>${exercise.note ? `<p class="exercise-meta">${esc(exercise.note)}</p>` : ''}</div></div></article>`;
+    number++;
+    const open = openExercise === exercise.id, look = cardLook(exercise, mode, session, number);
+    return `<article class="exercise-card ${mode === 'live' ? '' : 'is-preview'} ${open ? 'is-open' : ''} ${look.complete ? 'is-complete' : ''}" data-exercise-index="${index}" data-number="${number}">
+      <h2 class="exercise-heading"><button class="exercise-toggle" data-action="toggle-exercise" aria-expanded="${open}" aria-controls="exercise-${index}"><span class="exercise-status" style="--progress:${look.progress}">${look.status}</span><span class="exercise-copy"><span class="exercise-name">${esc(exercise.name)}</span><span class="exercise-meta">${look.meta}</span></span><span class="exercise-chevron" aria-hidden="true">${icon('down')}</span></button></h2>
+      <div class="exercise-body" id="exercise-${index}"><div class="exercise-inner">${mode === 'live' ? liveBody(exercise, index) : planBody(exercise, mode, session)}</div></div></article>`;
+  }).join('');
+}
+function cardLook(exercise, mode, session, number) {
+  const entry = entryOf(session, exercise), done = doneSets(entry);
+  const complete = done.length > 0 && (mode === 'done' || done.length === entry.sets.length);
+  return {
+    complete,
+    progress: entry && !complete ? done.length / entry.sets.length : 0,
+    status: complete ? icon('check') : number,
+    meta: complete ? `${plural(done.length, 'serie', 'series')} · mejor ${setText(bestOf(done))}`
+      : mode === 'live' ? `${done.length} de ${plural(entry?.sets.length || 0, 'serie', 'series')}`
+      : mode === 'done' ? 'Hoy no lo has hecho' : `${plural(exercise.sets, 'serie', 'series')} · ${esc(repsText(exercise.reps))}`,
+  };
+}
+const restSeconds = exercise => Math.round((exercise.timer || 1.5) * 60);
+function goals(exercise, live) {
+  const effort = effortText(exercise.rir), short = effort.replace(/ repetici(ón|ones)/, '');
+  return `<ul class="exercise-goal">${live && exercise.reps ? `<li>${esc(repsText(exercise.reps))}</li>` : ''}${effort ? `<li><button data-action="glossary" aria-label="${esc(sentence(effort))}. ¿Qué significa?">${esc(sentence(live ? short : effort))} ${icon('help')}</button></li>` : ''}${live ? '' : `<li>Descanso ${restText(restSeconds(exercise))}</li>`}</ul>`;
+}
+const noteHTML = exercise => exercise.note ? `<p class="exercise-note">${icon('note')}<span>${esc(exercise.note)}</span></p>` : '';
+function planBody(exercise, mode, session) {
+  const today = mode === 'done' ? doneSets(entryOf(session, exercise)) : [], previous = today.length ? today : lastExercise(exercise)?.sets || [];
+  const rows = previous.length ? previous.map(setText) : Array.from({ length: exercise.sets }, () => repsText(exercise.reps));
+  return `${goals(exercise, false)}<p class="previous-set">${today.length ? 'Lo que has hecho hoy' : previous.length ? 'Lo que hiciste la última vez' : 'Lo que toca'}${exercise.weightMode === 'perDumbbell' && previous.length ? ' · kg por mancuerna' : ''}</p><div class="set-table plain">${rows.map((text, index) => `<div class="set-row"><span>Serie ${index + 1}</span><b>${esc(text)}</b></div>`).join('')}</div>${noteHTML(exercise)}`;
+}
+function liveBody(exercise, index) {
+  const session = state.activeSession, entry = entryOf(session, exercise);
+  if (!entry) return `<p class="previous-set">Este ejercicio no estaba en tu plan al empezar.</p>${noteHTML(exercise)}`;
+  const previous = lastExercise(exercise)?.sets || [], waiting = entry.sets.findIndex(set => !set.done);
+  return `${goals(exercise, true)}${previous.length ? `<p class="previous-set">La última vez: <b>${previous.map(setText).join(', ')}</b></p>` : ''}
+    <div class="set-table"><div class="set-labels" aria-hidden="true"><span></span><span>${exercise.weightMode === 'perDumbbell' ? 'Kg por mancuerna' : 'Peso (kg)'}</span><span>Repeticiones</span><span></span></div>
+    ${entry.sets.map((set, at) => `<div class="set-row ${set.done ? 'is-done' : at === waiting ? 'is-next' : ''}" data-set-index="${at}"><span class="set-index">${at + 1}</span>
+      <label class="set-input"><span class="sr-only">Peso (${weightUnit(exercise)}) de la serie ${at + 1} de ${esc(exercise.name)}</span><input type="number" inputmode="decimal" min="0" max="${LIMITS.weight}" step="0.25" placeholder="kg" value="${set.weight ?? ''}" data-field="weight"></label>
+      <label class="set-input"><span class="sr-only">Repeticiones de la serie ${at + 1} de ${esc(exercise.name)}</span><input type="number" inputmode="numeric" min="1" max="${LIMITS.reps}" step="1" placeholder="${esc(exercise.reps || 'reps')}" value="${set.reps ?? ''}" data-field="reps"></label>
+      <button class="set-complete" data-action="complete-set" aria-label="${set.done ? 'Desmarcar' : 'Completar'} serie ${at + 1} de ${esc(exercise.name)}" aria-pressed="${set.done}">${icon('check')}</button></div>`).join('')}</div>
+    <div class="set-footer"><div class="stepper" role="group" aria-label="Series de ${esc(exercise.name)}"><button class="mini-btn" data-action="remove-set" aria-label="Quitar la última serie" ${entry.sets.length < 2 ? 'disabled' : ''}>${icon('minus')}</button><span>${plural(entry.sets.length, 'serie', 'series')}</span><button class="mini-btn" data-action="add-set" aria-label="Añadir una serie">${icon('plus')}</button></div><button class="mini-btn" data-action="manual-rest">${icon('clock')} Descansar ${timeLabel(restSeconds(exercise))}</button></div>
+    <div class="exercise-facts">${facts(exercise, entry)}</div>${noteHTML(exercise)}`;
+}
+function facts(exercise, entry) {
+  const record = recordOf(state.activeSession, sessionSummary(state.activeSession), entry);
+  return comparisonHTML(compareExerciseProgress(entry, lastExercise(exercise)), 'training-comparison') + (record ? `<span class="record-tag live-record">${icon('trophy')} ${recordText(record)}</span>` : '');
+}
+function comparisonTitle({ kind, delta }, when) {
+  const more = delta > 0 ? 'más' : 'menos', size = Math.abs(delta);
+  return kind === 'baseline' ? 'Es tu primera vez: ya tienes con qué comparar'
+    : kind === 'same' ? `Igual que ${when}`
+    : kind === 'reps' ? `${size === 1 ? '1 repetición' : `${num(size, 0)} repeticiones`} ${more} que ${when}`
+    : kind === 'weight' ? `${kilos(size)} kg ${more} que ${when}` : `Distinto peso y repeticiones que ${when}`;
+}
+function comparisonHTML(comparison, look, when = 'la última vez') {
+  if (!comparison) return '';
+  const { delta, current, previous } = comparison;
+  return `<div class="progress-comparison ${delta > 0 ? 'is-improvement' : ''} ${look}"><strong>${comparisonTitle(comparison, when)}</strong><span>Tu mejor serie: ${previous ? `antes ${setText(previous)}, ahora ${setText(current)}` : setText(current)}</span></div>`;
+}
+function restoreDrafts(exercise, index) {
+  entryOf(state.activeSession, exercise)?.sets.forEach((set, at) => {
+    for (const [field, value] of Object.entries(invalidSetDrafts.get(set) || {})) {
+      const input = fieldAt(index, at, field);
+      if (input) { input.value = value; input.setAttribute('aria-invalid', 'true'); }
+    }
   });
-  const strip = $('.day-tabs'); strip.scrollLeft = previousTabScroll;
-  const activeTab = $('.day-tab.active', strip);
-  const box = strip.getBoundingClientRect(), tabBox = activeTab.getBoundingClientRect();
-  if (tabBox.left < box.left) strip.scrollLeft -= box.left - tabBox.left;
-  else if (tabBox.right > box.right) strip.scrollLeft += tabBox.right - box.right;
 }
-function weekLabel(week) {
-  return ({ 1: ' · Reintroducción', 2: ' · Reintroducción', 6: ' · Cierre' })[week] || '';
+const fieldAt = (index, at, field) => $(`[data-set-index="${at}"] [data-field="${field}"]`, cardAt(index) || document.createElement('i'));
+/** Draws one card again without touching the rest of the page, so whatever is moving keeps moving. */
+function refreshCard(index) {
+  const card = cardAt(index), exercise = currentDay().exercises[index], look = cardLook(exercise, 'live', state.activeSession, card.dataset.number);
+  card.classList.toggle('is-complete', look.complete);
+  const status = $('.exercise-status', card);
+  status.innerHTML = look.status;
+  status.style.setProperty('--progress', look.progress);
+  $('.exercise-meta', card).textContent = look.meta;
+  $('.exercise-inner', card).innerHTML = liveBody(exercise, index);
+  restoreDrafts(exercise, index);
+  const done = completedSets(state.activeSession).length, total = totalSets(state.activeSession);
+  $('#session-count').textContent = `${done} de ${plural(total, 'serie', 'series')}`;
+  $('.progress-track > span').style.transform = `scaleX(${done / total})`;
 }
-function weekHint() {
-  return ({ 1: 'Plan original: 2 series por ejercicio, RIR 3-4 y cargas muy por debajo de tus marcas antiguas. Sin rest-pause ni drop-sets.', 2: 'Plan original: una serie menos que lo indicado en los ejercicios de 3-4 series, RIR 2-3. Sin rest-pause ni drop-sets.', 3: 'Plan original: todas las series. Compuestos RIR 2 y aislamientos RIR 1-2.', 4: 'Plan original: compuestos RIR 1-2 y aislamientos RIR 0-1. Rest-pause o drop-set solo en la última serie de extensión, curl femoral y curl predicador en máquina.', 5: 'Plan original: igual que la semana 4. Intenta superar repeticiones o carga de la semana anterior.', 6: 'Cierra el bloque y revisa tu progreso. La semana 1 del siguiente bloque sirve de descarga.' })[state.week] || '';
+function toggleCard(card, open) {
+  card.classList.toggle('is-open', open);
+  $('.exercise-toggle', card).setAttribute('aria-expanded', String(open));
+  motion.accordion($('.exercise-body', card), open);
 }
-function exerciseHTML(ex, exIndex, active, activeSummary = null) {
-  const savedEx = active?.exercises.find(e => e.exerciseId === ex.id);
-  const previousExercise = lastExercise(ex.name, ex.weightMode);
-  const previous = previousExercise?.sets.filter(s => s.done) || [];
-  const comparison = savedEx ? compareExerciseProgress(savedEx, previousExercise) : null;
-  const record = activeSummary?.records.find(candidate => recordKey(candidate) === recordKey(ex) && recordOwner(active, candidate) === ex.id);
-  const sets = savedEx?.sets || Array.from({ length: ex.sets || 0 }, () => ({ weight: null, reps: null, done: false }));
-  return `<article class="exercise-card" data-exercise-index="${exIndex}"><div class="exercise-heading"><span class="exercise-number">${String(exIndex + 1).padStart(2, '0')}</span><div class="exercise-info"><h2 class="exercise-name">${esc(ex.name)}</h2>${ex.sets ? `<p class="exercise-meta">${sets.length} series <span>·</span> ${esc(ex.reps)} reps <span>·</span> ${esc(ex.rir || '')} <span>·</span> ${num((ex.timer || 1.5) * 60, 0)} s descanso</p>` : ''}</div></div>
-    ${ex.sets ? `<div class="set-table"><div class="set-labels"><span>Serie</span><span>Anterior</span><span>${ex.weightMode === 'perDumbbell' ? 'kg/ud.' : 'kg'}</span><span>Reps</span><span class="sr-only">Completar</span></div>${sets.map((set, index) => `<div class="set-row ${set.done ? 'is-done' : ''}" data-set-index="${index}"><span class="set-index">${index + 1}</span><span class="previous-set">${previous[index] ? `${num(previous[index].weight)} × ${previous[index].reps}` : '—'}</span><label class="set-input"><span class="sr-only">Peso (${weightUnit(ex)}) de la serie ${index + 1} de ${esc(ex.name)}</span><input type="number" inputmode="decimal" min="0" max="5000" step="0.25" placeholder="${previous[index]?.weight ?? '—'}" value="${set.weight ?? ''}" data-field="weight" ${!active || set.done ? 'disabled' : ''}></label><label class="set-input"><span class="sr-only">Repeticiones de la serie ${index + 1} de ${esc(ex.name)}</span><input type="number" inputmode="numeric" min="1" max="500" step="1" placeholder="${esc(ex.reps || '—')}" value="${set.reps ?? ''}" data-field="reps" ${!active || set.done ? 'disabled' : ''}></label><button class="set-complete" data-action="complete-set" data-exercise-index="${exIndex}" data-set-index="${index}" aria-label="${set.done ? 'Desmarcar' : 'Completar'} serie ${index + 1} de ${esc(ex.name)}" aria-pressed="${set.done}" ${!active ? 'disabled' : ''}>${icon('check')}</button></div>`).join('')}</div><div class="set-footer"><button class="mini-btn" data-action="add-set" data-exercise-index="${exIndex}" ${!active ? 'disabled' : ''}>${icon('plus')} Añadir serie</button>${active && sets.length > 1 ? `<button class="mini-btn" data-action="remove-set" data-exercise-index="${exIndex}">Quitar última</button>` : ""}${active ? `<button class="mini-btn" data-action="manual-rest" data-exercise-index="${exIndex}">${icon('clock')} Descansar</button>` : '<span class="caption">El descanso empieza al completar una serie</span>'}</div>` : ''}
-    ${comparisonHTML(comparison, ex, 'training-comparison')}${record ? `<span class="record-tag live-record" data-record-key="${esc(recordKey(ex))}">${icon('trophy')} Nuevo récord de ${record.type === 'weight' ? 'carga' : '1RM estimado'}</span>` : ''}
-    ${ex.weightMode === 'perDumbbell' ? '<p class="caption exercise-note">Peso de una mancuerna. El volumen cuenta las dos.</p>' : ''}${ex.note ? `<p class="exercise-note">${esc(ex.note)}</p>` : ''}</article>`;
+/** Opens one exercise and closes the other. The touched card stays under the finger unless it would not fit. */
+function openCard(index, bring = false) {
+  clearTimeout(advancing);
+  const card = index === null ? null : cardAt(index), other = $('#train-page .exercise-card.is-open');
+  const top = card?.getBoundingClientRect().top;
+  openExercise = card ? currentDay().exercises[index].id : null;
+  if (other && other !== card) toggleCard(other, false);
+  if (card) {
+    toggleCard(card, true);
+    const head = ($('.session-head')?.offsetHeight || 0) + 12, height = $('.exercise-heading', card).offsetHeight + $('.exercise-inner', card).scrollHeight;
+    const room = window.innerHeight - 180 - height;
+    motion.follow(card, bring ? head : Math.max(head, Math.min(top, room)));
+  }
+  syncDock();
 }
+
+// ---- Entrenar: the session ----
+
 function startSession() {
   if (state.activeSession) return;
   const day = currentDay();
-  const exercises = day.exercises.filter(ex => ex.sets).map(ex => {
-    const previous = lastExercise(ex.name, ex.weightMode)?.sets.filter(s => s.done) || [];
-    return { exerciseId: ex.id, name: ex.name, weightMode: ex.weightMode || 'total', ...(ex.muscleGroup ? { muscleGroup: ex.muscleGroup } : {}), sets: createDraftSets(ex.sets, previous) };
-  });
+  const exercises = trainableExercises(day).map(exercise => ({
+    exerciseId: exercise.id, name: exercise.name, weightMode: exercise.weightMode || 'total', ...(exercise.muscleGroup ? { muscleGroup: exercise.muscleGroup } : {}),
+    sets: createDraftSets(exercise.sets, lastExercise(exercise)?.sets || []),
+  }));
   if (!exercises.length) return;
-  if (commit(s => { s.activeSession = { id: uid(), title: day.title, dayIndex: s.selectedDay, startedAt: new Date().toISOString(), finishedAt: null, notes: '', exercises, restEndsAt: null, restName: '' }; })) {
-    celebratedRecords.clear();
-    renderTrain(); toast('Al completar una serie, se prepara la siguiente con los mismos datos.');
-  }
+  const old = motion.leave($('.day-view'), { copy: true });
+  if (!commit(s => { s.activeSession = { id: uid(), title: day.title, dayIndex: s.selectedDay, startedAt: new Date().toISOString(), finishedAt: null, notes: '', exercises, restEndsAt: null, restName: '' }; })) return;
+  celebratedRecords.clear();
+  restOver = false; restOrigin = null; weekShift = 0;
+  openExercise = exercises[0].exerciseId;
+  if (alarm.status().enabled) alarm.unlock(); // Inside the tap: the sound of the first rest is ready.
+  document.body.dataset.session = 'open';
+  renderTrain();
+  window.scrollTo({ top: 0, behavior: 'instant' });
+  motion.content($('.day-view'), 0, old);
+  motion.words($('#train-page h1'));
+  tick();
+  syncDock();
 }
-function completeSet(button) {
+const missingField = set => !Number.isFinite(set.weight) || set.weight < 0 || set.weight > LIMITS.weight ? 'weight' : !Number.isInteger(set.reps) || set.reps < 1 || set.reps > LIMITS.reps ? 'reps' : null;
+function askField(index, at, field, explain) {
+  fieldAt(index, at, field)?.focus();
+  if (explain) toast(field === 'weight' ? 'Anota el peso. Si no llevas peso, escribe 0.' : 'Anota cuántas repeticiones has hecho.');
+}
+function completeSet(index, at, fromRow) {
   if (!isCurrentActive()) return;
-  const ex = currentDay().exercises[Number(button.dataset.exerciseIndex)];
-  const index = Number(button.dataset.setIndex);
-  const entry = state.activeSession.exercises.find(e => e.exerciseId === ex.id);
-  const set = entry.sets[index];
-  const row = button.closest('.set-row');
-  const weightText = $('[data-field="weight"]', row).value;
-  const repsText = $('[data-field="reps"]', row).value;
-  const weight = weightText === '' ? null : Number(weightText);
-  const reps = repsText === '' ? null : Number(repsText);
-  if (!set.done && (weight === null || reps === null || !Number.isFinite(weight) || weight < 0 || weight > 5000 || !Number.isInteger(reps) || reps < 1 || reps > 500)) {
-    toast('Añade un peso válido (0 kg es posible) y las repeticiones de esta serie.', true);
-    const field = weight === null || weight < 0 || weight > 5000 ? 'weight' : 'reps';
-    $(`[data-field="${field}"]`, row)?.focus(); return;
-  }
-  const completing = !set.done;
+  const exercise = currentDay().exercises[index], entry = entryOf(state.activeSession, exercise), set = entry?.sets[at];
+  if (!set) return;
+  const completing = !set.done, missing = completing && missingField(set);
+  if (missing) { askField(index, at, missing, fromRow); return; }
   const previousRecords = new Set(completing ? sessionSummary(state.activeSession).records.map(recordKey) : []);
-  const expected = state.activeSession.exercises.reduce((sum, entry) => sum + entry.sets.length, 0);
-  const before = completedSets(state.activeSession).length / expected;
-  if (commit(() => {
-    if (completing) { set.weight = weight; set.reps = reps; }
-    set.done = completing;
-    if (completing) suggestNextSet(entry.sets, index);
-  })) {
-    if (completing) startRest(ex);
-    renderTrain();
-    const replacement = $(`[data-action="complete-set"][data-exercise-index="${button.dataset.exerciseIndex}"][data-set-index="${index}"]`);
-    replacement?.focus({ preventScroll: true });
-    uiMotion.setCompleted(replacement, $('.progress-track > span'), before, completedSets(state.activeSession).length / expected, completing);
-    if (completing) {
-      const record = sessionSummary(state.activeSession).records.find(candidate => recordKey(candidate) === recordKey(entry));
-      const key = record && recordKey(record);
-      if (key && !previousRecords.has(key) && !celebratedRecords.has(celebrationKey(record))) {
-        celebratedRecords.add(celebrationKey(record));
-        const badge = $$('.live-record').find(element => element.dataset.recordKey === key);
-        uiMotion.record(badge);
-        toast(`Nuevo récord de ${record.type === 'weight' ? 'carga' : '1RM estimado'} en ${record.name}. ¡Bien hecho!`);
-      }
-    }
-  }
+  const total = totalSets(state.activeSession), before = completedSets(state.activeSession).length / total;
+  if (!commit(() => { set.done = completing; if (completing) suggestNextSet(entry.sets, at); })) return;
+  const next = nextSet(state.activeSession, exercise.id), origin = `${exercise.id}/${at}`;
+  restOver = false;
+  if (completing && next) startRest(exercise, origin);
+  else if (completing || restOrigin === origin) stopRest();
+  refreshCard(index);
+  const button = $(`[data-set-index="${at}"] .set-complete`, cardAt(index));
+  button.focus({ preventScroll: true });
+  motion.setCompleted(button, $('.progress-track > span'), before, completedSets(state.activeSession).length / total, completing);
+  if (completing && next) motion.spark(button, $('.dock-glass'));
+  syncDock({ lead: completing && next ? 70 : 0 });
+  if (completing) celebrate(exercise, entry, previousRecords);
+  clearTimeout(advancing);
+  if (completing && next && next.exerciseId !== exercise.id) advancing = setTimeout(() => openCard(indexOf(next.exerciseId), true), motion.still() ? 0 : 450);
 }
-function startRest(ex) {
-  restTotal = Math.round((ex.timer || 1.5) * 60);
-  commit(s => { s.activeSession.restEndsAt = new Date(Date.now() + restTotal * 1000).toISOString(); s.activeSession.restName = ex.name; });
+function celebrate(exercise, entry, previousRecords) {
+  const record = sessionSummary(state.activeSession).records.find(candidate => recordKey(candidate) === recordKey(entry));
+  if (!record || previousRecords.has(recordKey(record)) || celebratedRecords.has(celebrationKey(record))) return;
+  celebratedRecords.add(celebrationKey(record));
+  const badge = $('.live-record', cardAt(indexOf(exercise.id)));
+  motion.record(badge);
+  motion.celebrate(badge, flare);
+  toast(`${recordText(record)} en ${record.name}`, 'gold');
+}
+function changeSets(index, change) {
+  if (!commit(() => change(entryOf(state.activeSession, currentDay().exercises[index])))) return;
+  refreshCard(index);
+  syncDock();
+}
+function addSet(index) {
+  const exercise = currentDay().exercises[index], entry = entryOf(state.activeSession, exercise);
+  if (entry.sets.length >= LIMITS.sets) { toast(`Puedes anotar hasta ${LIMITS.sets} series por ejercicio.`); return; }
+  const previous = doneSets(entry).at(-1) || lastExercise(exercise)?.sets.at(-1);
+  changeSets(index, ({ sets }) => sets.push(...createDraftSets(1, previous ? [previous] : [])));
+}
+function removeSet(index) {
+  const { sets } = entryOf(state.activeSession, currentDay().exercises[index]);
+  if (sets.length < 2) return;
+  if (sets.at(-1).done) { toast('Esa serie ya está hecha. Desmárcala antes de quitarla.'); return; }
+  changeSets(index, entry => entry.sets.pop());
+}
+
+// ---- The rest ----
+
+function startRest(exercise, origin = null) {
+  restTotal = restSeconds(exercise);
+  restOrigin = origin;
+  restOver = false;
+  if (!commit(s => { s.activeSession.restEndsAt = new Date(Date.now() + restTotal * 1000).toISOString(); s.activeSession.restName = exercise.name; })) return;
+  alarm.arm(state.activeSession.restEndsAt, exercise.name);
   tick();
 }
 function stopRest() {
   if (state.activeSession?.restEndsAt) commit(s => { s.activeSession.restEndsAt = null; });
-  $('#rest-timer').hidden = true; document.body.classList.remove('has-timer'); document.title = 'Repite · Tu entrenamiento, a tu ritmo';
+  restOrigin = null;
+  alarm.cancel();
+  tick();
+}
+function endRest(late) {
+  commit(s => { s.activeSession.restEndsAt = null; });
+  restOrigin = null;
+  restOver = late < 5 * 60000; // Coming back much later is not «te toca».
+  if (late < 3000) motion.flare(flare);
+  const next = nextSet(state.activeSession, openExercise);
+  $('#live').textContent = next ? `Descanso terminado. Te toca ${next.exercise.name}, serie ${next.setIndex + 1}.` : 'Descanso terminado.';
 }
 function tick() {
-  const elapsed = $('#session-elapsed');
-  if (elapsed && state.activeSession) elapsed.textContent = durationLabel((Date.now() - new Date(state.activeSession.startedAt)) / 1000);
-  const end = state.activeSession?.restEndsAt;
-  if (!end) { $('#rest-timer').hidden = true; document.body.classList.remove('has-timer'); return; }
-  const left = Math.max(0, Math.ceil((new Date(end) - Date.now()) / 1000));
-  if (!left) { stopRest(); toast('Descanso terminado. Cuando quieras, la siguiente serie.'); return; }
-  $('#rest-timer').hidden = false; document.body.classList.add('has-timer');
-  $('#timer-value').textContent = timeLabel(left);
-  $('#timer-label').textContent = state.activeSession.restName || 'Descanso';
-  $('#timer-ring-progress').style.strokeDashoffset = String(126 * (1 - Math.min(1, left / restTotal)));
-  document.title = `${timeLabel(left)} · Descanso · Repite`;
+  clearTimeout(ticking);
+  const session = state.activeSession, end = session?.restEndsAt ? new Date(session.restEndsAt).getTime() : 0, left = end - Date.now();
+  if (end && left <= 0) endRest(-left);
+  const seconds = left > 0 ? Math.ceil(left / 1000) : 0;
+  document.title = seconds ? `${timeLabel(seconds)} · Descanso · Repite` : TITLE;
+  document.body.dataset.ambient = seconds ? 'rest' : '';
+  if (session) {
+    const elapsed = $('#session-elapsed');
+    if (elapsed) elapsed.textContent = elapsedText(session);
+    syncDock();
+    if (seconds && seconds <= 3) motion.beat($('#timer-value'));
+  } else if (localDate() !== shownDate) {
+    shownDate = localDate();
+    weekShift = 0; openExercise = null;
+    state.selectedDay = dayForNow();
+    if (route === 'train') { renderTrain(); syncDock(); }
+  }
+  ticking = setTimeout(tick, seconds ? left % 1000 + 5 : 1000);
 }
-function showDialog(label, title, body, buttonText = '', action = null, danger = false) {
+
+// ---- The dock: what now? ----
+
+function dockModel() {
+  const session = state.activeSession;
+  if (session?.restEndsAt) {
+    const left = Math.max(1, Math.ceil((new Date(session.restEndsAt) - Date.now()) / 1000));
+    restTotal = Math.max(restTotal, left);
+    const next = nextSet(session, restOrigin ? restOrigin.split('/')[0] : openExercise);
+    const same = next?.exercise.name === session.restName;
+    return { key: 'rest', state: 'rest', left, total: restTotal, label: left <= 10 ? 'Prepárate' : 'Descansa', hint: !next ? '' : same ? `Después, serie ${next.setIndex + 1}${missingField(next.set) ? '' : ` · ${setText(next.set)}`}` : `Después, ${next.exercise.name}` };
+  }
+  if (reviewState) return null;
+  if (session && !(route === 'train' && isCurrentActive())) return { key: 'away/session', state: 'away', label: `En marcha · ${elapsedText(session)}`, value: shortName(session.title), action: { name: 'resume-session', text: 'Volver' } };
+  if (route !== 'train') return null;
+  const day = currentDay(), mode = dayMode(day);
+  if (mode === 'live') return liveDock(session);
+  if (mode === 'ready') return { key: 'start', state: 'start', action: { name: 'start-session', text: 'Empezar entrenamiento', icon: 'play' } };
+  if (mode === 'empty') return { key: 'empty', state: 'start', action: { name: 'fill-day', text: 'Añadir ejercicios', icon: 'plus', data: { day: state.selectedDay } } };
+  const next = upcoming(state.routine, state.selectedDay);
+  return next && { key: `next-day/${next.index}`, state: 'away', label: next.when, value: shortName(state.routine.days[next.index].title), action: { name: 'select-day', text: 'Ver', data: { day: next.index, ahead: next.offset } } };
+}
+function liveDock(session) {
+  const next = nextSet(session, openExercise);
+  if (!next) return { key: 'finish', state: 'finish', action: { name: 'finish-session', text: 'Terminar entrenamiento', icon: 'check' } };
+  const { exercise, setIndex, set } = next, index = indexOf(exercise.exerciseId), target = { exercise: index, set: setIndex };
+  if (exercise.exerciseId !== openExercise) return { key: `go/${exercise.exerciseId}`, state: 'next', label: 'Siguiente ejercicio', value: exercise.name, action: { name: 'dock-open', text: 'Ir', icon: 'arrow', data: target } };
+  const missing = missingField(set), label = `${restOver ? 'Te toca · s' : 'S'}erie ${setIndex + 1} de ${exercise.sets.length}`;
+  return {
+    key: `set/${exercise.exerciseId}/${setIndex}/${missing || 'done'}`, state: 'next', label,
+    value: missing === 'weight' ? '¿Cuánto peso?' : missing ? '¿Cuántas repeticiones?' : setText(set),
+    tap: { name: 'dock-edit', data: { ...target, field: missing || 'weight' } },
+    action: missing ? { name: 'dock-edit', text: 'Anotar', data: { ...target, field: missing } } : { name: 'dock-done', text: 'Hecha', icon: 'check', data: target },
+  };
+}
+function syncDock(options) { dock.show(dockModel(), options); }
+
+// ---- Sheets ----
+
+/** `title` and `body` are HTML and arrive already escaped. An open sheet changes its content in place. */
+function showDialog({ label = '', title, body = '', confirm = '', cancel = confirm ? 'Cancelar' : '', action = null, danger = false, extra = '', onClose = null }) {
   $('#dialog-label').textContent = label;
-  $('#dialog-title').textContent = title;
+  $('#dialog-title').innerHTML = title;
   $('#dialog-body').innerHTML = body;
-  $('#dialog-footer').innerHTML = `<button class="btn secondary" data-action="close-dialog">${buttonText ? 'Cancelar' : 'Cerrar'}</button>${buttonText ? `<button class="btn ${danger ? 'danger' : 'primary'}" id="dialog-confirm">${buttonText}</button>` : ''}`;
+  $('#dialog-footer').innerHTML = `${confirm ? `<button class="btn ${danger ? 'danger' : 'primary'}" id="dialog-confirm">${confirm}</button>` : ''}${extra}${cancel ? `<button class="btn subtle" data-action="close-dialog">${cancel}</button>` : ''}`;
   dialogAction = action;
-  if (!$('#app-dialog').open) $('#app-dialog').showModal();
+  dialogClosed = onClose;
+  if (sheet.open) { sheet.scrollTop = 0; $('#dialog-title').focus({ preventScroll: true }); motion.content($('#dialog-body'), 1); }
+  else { sheet.showModal(); motion.sheetIn(sheet); }
+  motion.words($('#dialog-title'));
 }
+function closeDialog(info) {
+  const closed = dialogClosed;
+  dialogAction = dialogClosed = null;
+  motion.sheetOut(sheet, info);
+  closed?.();
+}
+const row = (action, symbol, title, detail = '', { data = '', look = '', end = 'chevron' } = {}) => `<button class="row-btn lead ${look}" data-action="${action}" ${data}>${icon(symbol)}<span><b>${title}</b>${detail ? `<small>${detail}</small>` : ''}</span>${end ? icon(end) : ''}</button>`;
+const switchRow = (setting, title, detail, checked, { disabled = false, symbol = '' } = {}) => `<label class="switch-row ${symbol ? 'lead' : ''}">${symbol ? icon(symbol) : ''}<span><b>${title}</b>${detail ? `<small>${detail}</small>` : ''}</span><input type="checkbox" class="switch" role="switch" data-setting="${setting}" ${checked ? 'checked' : ''} ${disabled ? 'disabled' : ''}></label>`;
+
+function sessionMenu() {
+  showDialog({
+    label: dayParts(state.activeSession.title).name, title: 'Tu <em>entrenamiento.</em>',
+    body: `${row('finish-session', 'check', 'Terminar ahora', 'Se guardan las series que has marcado.')}${switchRow('sound', 'Sonido al acabar el descanso', '', alarm.status().enabled, { symbol: 'bell' })}${row('discard-session', 'trash', 'Descartar entrenamiento', 'Se borra lo de hoy. Tu historial se queda.', { look: 'danger' })}`,
+  });
+}
+function discardSession() {
+  showDialog({
+    label: dayParts(state.activeSession.title).name, title: '¿Descartar <em>lo de hoy?</em>', body: '<p>Se borran las series de este entrenamiento. Todo lo que ya tenías guardado se queda.</p>', confirm: 'Descartar entrenamiento', danger: true,
+    action: () => {
+      if (!commit(s => { s.activeSession = null; })) return;
+      closeDialog(); leaveSession();
+    },
+  });
+}
+/** The session is over, saved or not: the page goes back to being the plan. */
+function leaveSession() {
+  restOver = false; openExercise = null;
+  stopRest();
+  shownDate = localDate();
+  renderPage();
+  window.scrollTo({ top: 0, behavior: 'instant' });
+  if (route === 'train') motion.content($('.day-view'), 0);
+  syncDock();
+}
+function glossary() {
+  showDialog({
+    title: '¿Qué <em>significa?</em>',
+    body: `<dl class="glossary"><dt>Dejar repeticiones sin hacer</dt><dd>Para cuando notes que aún podrías hacer ese número de repeticiones más. En los planes de gimnasio se llama RIR.</dd><dt>Fuerza máxima</dt><dd>El peso que podrías levantar una sola vez, calculado con tus series. No hace falta que lo pruebes. También se llama 1RM.</dd><dt>Peso movido</dt><dd>Todo el peso que has levantado: peso por repeticiones, sumando cada serie. Con dos mancuernas cuentan las dos.</dd></dl><p class="caption">La fuerza máxima usa la fórmula de Epley con series de 1 a 12 repeticiones.</p>`,
+    cancel: 'Entendido',
+  });
+}
+
+// ---- The end of the workout: one sheet, two moments ----
+
+const sessionStats = summary => `<div class="stats-row">${stat('Duración', durationLabel(summary.durationSeconds))}${stat('Series', summary.sets)}${stat('Peso movido', num(summary.volume, 0), 'kg')}</div>`;
+const RECORDS_SHOWN = 3;
+const recordList = records => records.length ? `<ul class="record-list">${records.slice(0, RECORDS_SHOWN).map(record => `<li>${icon('trophy')}<span><b>${esc(record.name)}</b><small>${recordText(record)}</small></span></li>`).join('')}${records.length > RECORDS_SHOWN ? `<li class="record-more">Y ${plural(records.length - RECORDS_SHOWN, 'récord', 'récords')} más</li>` : ''}</ul>` : '';
 function finishSession() {
-  if (!completedSets(state.activeSession).length) { toast('Completa al menos una serie antes de guardar la sesión.', true); return; }
+  const label = dayParts(state.activeSession.title).name;
+  if (!completedSets(state.activeSession).length) {
+    showDialog({ label, title: 'Aún no has marcado <em>ninguna serie</em>', body: '<p>Marca cada serie al terminarla y podrás guardar el entrenamiento.</p>', confirm: 'Seguir entrenando', action: () => closeDialog(), cancel: '', extra: '<button class="btn danger-text" data-action="discard-session">Descartar entrenamiento</button>' });
+    return;
+  }
   const session = structuredClone(state.activeSession);
   session.finishedAt = new Date().toISOString();
-  const summary = sessionSummary(session);
-  const total = session.exercises.reduce((sum, ex) => sum + ex.sets.length, 0);
-  showDialog('Bien hecho', 'Otra sesión que cuenta.', `<div class="stats-row">${stat('Duración', durationLabel(summary.durationSeconds))}${stat('Volumen', num(summary.volume), ' kg')}${stat('Series', summary.sets)}</div><p class="lede">${esc(session.title)}</p>${summary.recordCount ? `<p class="record-tag">${icon('trophy')} ${summary.recordCount} ${summary.recordCount === 1 ? 'ejercicio con nuevo récord' : 'ejercicios con nuevos récords'}</p>` : ''}<p class="caption">${total > summary.sets ? 'Las series sin completar no se incluirán en tus estadísticas.' : 'Tus series quedarán guardadas en el historial.'}</p>`, 'Guardar entrenamiento', () => {
-    if (!commit(s => { delete session.restEndsAt; delete session.restName; s.sessions.push(session); s.activeSession = null; })) return;
-    $('#app-dialog').close(); stopRest(); renderTrain(); toast('Entrenamiento guardado.'); openShare(session);
+  const summary = sessionSummary(session), left = totalSets(session) - summary.sets;
+  showDialog({
+    label, title: left ? '¿Lo dejamos <em>aquí?</em>' : 'Buen <em>trabajo.</em>',
+    body: `${left ? `<p>Te ${left === 1 ? 'queda 1 serie' : `quedan ${left} series`} sin marcar. Se ${summary.sets === 1 ? 'guarda la' : `guardan las ${summary.sets}`} que has hecho.</p>` : ''}${sessionStats(summary)}${recordList(summary.records)}`,
+    confirm: 'Guardar entrenamiento', cancel: 'Seguir entrenando',
+    action: () => {
+      if (!commit(s => { delete session.restEndsAt; delete session.restName; s.sessions.push(session); s.activeSession = null; })) return;
+      leaveSession();
+      showDialog({
+        label: 'Guardado en tu historial', title: 'Una más. <em>Repite.</em>', body: `<p>${esc(nextText()) || 'Ya puedes descansar.'}</p>${summary.recordCount ? recordList(summary.records) : ''}`,
+        confirm: 'Listo', action: () => closeDialog(), cancel: '', extra: `<button class="btn secondary" data-action="share-session" data-id="${esc(session.id)}">${icon('share')} Compartir mi entrenamiento</button>`,
+      });
+      motion.celebrate($('#dialog-title'), flare);
+    },
   });
 }
-function sparkline(records, width = 130, height = 40) {
-  const values = records.slice(-12).map(r => r.weight).filter(Number.isFinite);
-  if (!values.length) return '';
-  const min = Math.min(...values), max = Math.max(...values), range = max - min || 1;
-  const points = values.map((v, i) => `${6 + i * (width - 12) / (values.length - 1 || 1)},${height - 6 - (v - min) / range * (height - 12)}`).join(' ');
-  return `<svg class="sparkline" viewBox="0 0 ${width} ${height}" aria-hidden="true"><polyline points="${points}" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+
+// ---- Progreso ----
+
+/** Dates still to come (a wrong clock, a file from elsewhere) are not progress yet. */
+function progressSource() {
+  const source = reviewState || state, now = Date.now(), today = localDate();
+  return { ...source, sessions: source.sessions.filter(session => new Date(session.finishedAt).getTime() <= now), legacyProgress: source.legacyProgress.filter(record => record.date <= today) };
+}
+const latestFirst = groups => [...groups].sort((a, b) => new Date(b.records.at(-1).finishedAt || b.records.at(-1).date) - new Date(a.records.at(-1).finishedAt || a.records.at(-1).date));
+function groupComparison({ name, weightMode, records }) {
+  const exercise = record => record ? { name, weightMode, sets: [{ weight: record.weight, reps: record.reps, done: true }] } : null;
+  return compareExerciseProgress(exercise(records.at(-1)), exercise(records.at(-2)));
+}
+const times = count => plural(count, 'vez', 'veces');
+function reviewBanner() {
+  if (!reviewState) return '';
+  const { displayName, handle } = reviewState.profile;
+  return `<div class="info-box review-banner"><p>Estás viendo los datos de <b>${esc(displayName || handle || 'otra persona')}</b>. No se han mezclado con los tuyos.</p><button class="btn secondary small" data-action="end-review">Volver a mis datos</button></div>`;
+}
+function weekPanel(source) {
+  const trained = new Set(source.sessions.map(session => localDate(new Date(session.finishedAt)))), today = localDate();
+  const days = Array.from({ length: 7 }, (_, i) => { const date = new Date(); date.setHours(12, 0, 0, 0); date.setDate(date.getDate() - 6 + i); return date; });
+  const count = days.filter(date => trained.has(localDate(date))).length, spoken = `${reviewState ? 'Ha' : 'Has'} entrenado ${plural(count, 'día', 'días')} de los últimos 7`;
+  return `<section class="panel week-panel"><div class="panel-heading"><h2 class="section-title">Últimos 7 días</h2><span class="caption">${count === 1 ? '1 entrenado' : `${count} entrenados`}</span></div>
+    <div class="week-strip" role="img" aria-label="${spoken}">${days.map(date => { const key = localDate(date), done = trained.has(key); return `<span class="week-day ${done ? 'trained' : ''} ${key === today ? 'today' : ''}"><span>${date.toLocaleDateString('es-ES', { weekday: 'narrow' })}</span><b>${done ? icon('check') : date.getDate()}</b></span>`; }).join('')}</div>
+    ${reviewState || !source.sessions.length ? '' : `<button class="btn secondary small wide" data-action="share-week">${icon('share')} Compartir mi semana</button>`}</section>`;
 }
 function renderProgress() {
-  const source = progressSource(reviewState || state);
-  const groups = getExerciseHistory(source);
-  const month = localDate().slice(0, 7);
-  const monthly = source.sessions.filter(s => localDate(new Date(s.finishedAt)).startsWith(month));
-  const volume = monthly.reduce((sum, s) => sum + summarizeSession(s).volume, 0);
-  $('#progress-page').innerHTML = reviewBanner() + pageHead('Todo lo que estás construyendo', reviewState ? 'Su progreso.' : 'Tu progreso.', 'Menos suposiciones. Más perspectiva.', reviewState ? '' : `<button class="btn secondary" data-action="share-week">${icon('share')} Compartir semana</button>`) + `
-    <div class="dashboard-grid"><div class="metric-card">${stat('Sesiones este mes', monthly.length)}</div><div class="metric-card">${stat('Volumen este mes', num(volume), ' kg')}</div><div class="metric-card">${stat('Ejercicios registrados', groups.length)}</div></div>
-    <div class="panel"><div class="panel-heading"><h2 class="section-title">Últimos 7 días</h2><span class="caption">Cada día cuenta una vez</span></div>${weekStrip(source)}</div>
-    ${groups.length ? `<div class="section-heading"><h2 class="section-title">Ejercicio a ejercicio</h2><span class="caption">Carga · volumen · 1RM estimado</span></div><div class="exercise-progress-list">${groups.map(group => {
-      const last = group.records.at(-1);
-      const best = Math.max(...group.records.map(r => r.weight));
-      return `<button class="exercise-progress-item" data-action="exercise-progress" data-id="${esc(group.id)}"><div class="exercise-progress-top"><div><h3>${esc(group.name)}</h3><p class="caption">${group.records.length} registros · Máximo ${num(best)} ${weightUnit(group)}</p></div><span class="progress-last">${num(last.weight)}<small> ${weightUnit(group)}</small></span></div>${sparkline(group.records)}<span class="caption">Ver evolución ${icon('arrow')}</span>${comparisonHTML(groupComparison(group), group)}</button>`;
-    }).join('')}</div>` : emptyState('chart', 'Tu progreso empieza con una sesión.', 'Registra peso y repeticiones. Aquí verás tus cargas, volumen y marcas personales.', '<button class="btn primary" data-route="train">Ir a entrenar</button>')}`;
-  if (selectedExercise && groups.some(g => g.id === selectedExercise)) renderExerciseProgress();
+  const source = progressSource(), groups = latestFirst(getExerciseHistory(source));
+  const selected = selectedExercise && groups.find(group => group.id === selectedExercise);
+  if (selected) { renderExercise(selected); return; }
+  selectedExercise = chart = null;
+  const month = localDate().slice(0, 7), monthly = source.sessions.filter(session => localDate(new Date(session.finishedAt)).startsWith(month));
+  const volume = monthly.reduce((sum, session) => sum + summarizeSession(session).volume, 0);
+  const whose = reviewState ? 'Su' : 'Tu', names = groups.map(group => plain(group.name));
+  $('#progress-page').innerHTML = reviewBanner() + pageHead(`${whose} <em>progreso.</em>`) + (groups.length || source.sessions.length ? `
+    <div class="dashboard-grid"><div class="metric-card">${stat('Entrenamientos<br>este mes', monthly.length)}</div><div class="metric-card">${stat('Peso movido<br>este mes', num(volume, 0), 'kg')}</div></div>
+    ${weekPanel(source)}
+    <div class="section-heading"><h2 class="section-title">Ejercicios</h2><span class="caption" id="exercise-count">${groups.length}</span></div>
+    ${groups.length > 8 ? `<label class="search-field">${icon('search')}<span class="sr-only">Buscar un ejercicio</span><input type="search" id="exercise-search" placeholder="Buscar un ejercicio" autocomplete="off" autocapitalize="none" spellcheck="false" enterkeyhint="search"></label>` : ''}
+    <div class="exercise-progress-list">${groups.map((group, index) => {
+      const comparison = groupComparison(group), twin = names.filter(name => name === names[index]).length > 1;
+      return `<button class="exercise-progress-item" data-action="exercise-progress" data-id="${esc(group.id)}" data-name="${esc(names[index])}"><h3>${esc(group.name)}</h3><span class="progress-last">${kilos(group.records.at(-1).weight)}<small> kg</small></span><span class="progress-note ${comparison?.delta > 0 ? 'is-up' : ''}">${twin ? `${group.weightMode === 'perDumbbell' ? 'Por mancuerna' : 'Peso total'} · ` : ''}${group.records.length > 1 && comparison ? comparisonTitle(comparison, 'la vez anterior') : `Lo ${reviewState ? 'ha' : 'has'} hecho ${times(group.records.length)}`}</span>${sparkline(group.records.map(record => record.weight))}</button>`;
+    }).join('')}</div><p class="caption no-match" id="no-match" hidden>Ningún ejercicio se llama así.</p>` : emptyState('chart', 'Tu progreso empieza con un entrenamiento.', 'Marca tus series mientras entrenas. Aquí verás cómo suben tus pesos.', '<button class="btn primary" data-route="train">Ir a entrenar</button>'));
 }
-function emptyState(symbol, title, description, button = '') { return `<div class="empty-state"><div class="empty-icon">${icon(symbol)}</div><h2>${title}</h2><p>${description}</p>${button}</div>`; }
-function renderExerciseProgress() {
-  const group = getExerciseHistory(progressSource(reviewState || state)).find(g => g.id === selectedExercise);
-  if (!group) { selectedExercise = null; renderProgress(); return; }
-  const cutoff = Date.now() - Number(chartRange === 'all' ? 99999 : chartRange) * 86400000;
-  const records = group.records.filter(r => new Date(`${r.date.slice(0, 10)}T12:00:00`) >= cutoff);
-  const valid = records.filter(r => Number.isFinite(r[chartMetric]));
-  const units = chartMetric === 'volume' ? 'kg·rep' : weightUnit(group);
-  const bestWeight = Math.max(...group.records.map(r => r.weight));
-  const rms = group.records.map(r => r.estimatedRM).filter(Number.isFinite);
-  const first = valid[0]?.[chartMetric], last = valid.at(-1)?.[chartMetric];
-  const change = first > 0 && valid.length > 1 ? (last - first) / first * 100 : null;
-  $('#progress-page').innerHTML = reviewBanner() + `<button class="btn subtle back-button" data-action="progress-back">${icon('back')} Todos los ejercicios</button>` + pageHead('Tu evolución', esc(group.name), `${group.records.length} registros guardados.`, '') + `
-    <div class="dashboard-grid"><div class="metric-card">${stat('Mayor carga', num(bestWeight), group.weightMode === 'perDumbbell' ? ' kg/ud.' : ' kg')}</div><div class="metric-card">${stat('Mejor 1RM estimado', rms.length ? num(Math.max(...rms)) : '—', rms.length ? (group.weightMode === 'perDumbbell' ? ' kg/ud.' : ' kg') : '')}</div><div class="metric-card">${stat('Cambio en el periodo', change === null ? '—' : `${change > 0 ? '+' : ''}${num(change)} %`)}</div></div>
-    ${comparisonHTML(groupComparison(group), group, 'detail-comparison')}
-    <section class="chart-panel panel"><div class="chart-controls"><div class="segmented" aria-label="Métrica">${[['weight', 'Carga'], ['estimatedRM', '1RM'], ['volume', 'Volumen']].map(([key, label]) => `<button data-action="chart-metric" data-value="${key}" class="${chartMetric === key ? 'active' : ''}" aria-pressed="${chartMetric === key}">${label}</button>`).join('')}</div><label class="field compact"><span class="sr-only">Periodo del gráfico</span><select id="chart-range"><option value="all" ${chartRange === 'all' ? 'selected' : ''}>Todo el historial</option><option value="30" ${chartRange === '30' ? 'selected' : ''}>30 días</option><option value="90" ${chartRange === '90' ? 'selected' : ''}>90 días</option></select></label></div>
-    ${valid.length ? chartSVG(valid, chartMetric, units) : '<div class="empty-state"><h3>Sin datos para esta métrica.</h3><p>El 1RM requiere peso y entre 1 y 12 repeticiones. Los registros antiguos solo contienen la carga.</p></div>'}
-    <p class="caption">${chartMetric === 'estimatedRM' ? '1RM aproximado con Epley: peso × (1 + repeticiones / 30). Se calcula con series de 1 a 12 reps; una repetición usa el peso real.' : chartMetric === 'volume' ? `Volumen de las series completadas: peso × repeticiones${group.weightMode === 'perDumbbell' ? ' × 2 mancuernas' : ''}. No disponible en registros antiguos sin repeticiones.` : 'Mayor carga registrada en cada sesión. No se mezcla el peso de ejercicios distintos.'}</p></section>
-    <div class="section-heading"><h2 class="section-title">Tus registros</h2><span class="caption">Los datos antiguos se conservan</span></div><div class="table-scroll"><table class="chart-table"><thead><tr><th>Fecha</th><th>Carga</th><th>Reps</th><th>Volumen</th><th>1RM est.</th></tr></thead><tbody>${[...records].reverse().map(r => `<tr><td>${esc(dateLabel(r.date, { year: 'numeric' }))}</td><td>${num(r.weight)} ${group.weightMode === 'perDumbbell' ? 'kg/ud.' : 'kg'}</td><td>${r.reps ?? '—'}</td><td>${Number.isFinite(r.volume) ? num(r.volume) : '—'}</td><td>${Number.isFinite(r.estimatedRM) ? `${num(r.estimatedRM)} kg` : '—'}</td></tr>`).join('')}</tbody></table></div>`;
+function searchExercises(text) {
+  const words = plain(text).split(/\s+/).filter(Boolean);
+  let shown = 0;
+  for (const item of $$('.exercise-progress-item')) { item.hidden = !words.every(word => item.dataset.name.includes(word)); if (!item.hidden) shown++; }
+  $('#exercise-count').textContent = shown;
+  $('#no-match').hidden = shown > 0;
 }
-function chartSVG(records, metric, units) {
-  const data = records.slice(-30);
-  const width = Math.min(760, Math.max(300, document.documentElement.clientWidth - 100));
-  const height = 260, pad = { left: 48, right: 26, top: 30, bottom: 42 };
-  const values = data.map(r => r[metric]);
-  const min = Math.min(...values), max = Math.max(...values), span = Math.max(max - min, max * 0.15, 1);
-  const low = Math.max(0, min - span * 0.25), high = max + span * 0.25;
-  const x = i => data.length === 1 ? width / 2 : pad.left + i / (data.length - 1) * (width - pad.left - pad.right);
-  const y = value => height - pad.bottom - (value - low) / (high - low) * (height - pad.top - pad.bottom);
-  const points = data.map((r, i) => `${x(i)},${y(r[metric])}`).join(' ');
-  return `<svg class="chart-svg" viewBox="0 0 ${width} ${height}" role="img" aria-label="Evolución de ${metric === 'weight' ? 'la carga' : metric === 'volume' ? 'volumen' : '1RM estimado'}, ${data.length} registros. Datos en la tabla inferior.">${Array.from({ length: 4 }, (_, i) => { const value = low + (high - low) * i / 3; return `<line class="chart-grid" x1="${pad.left}" x2="${width - pad.right}" y1="${y(value)}" y2="${y(value)}"/><text class="chart-label" x="${pad.left - 10}" y="${y(value) + 4}" text-anchor="end">${num(value, 0)}</text>`; }).join('')}<polygon class="chart-area" points="${x(0)},${height - pad.bottom} ${points} ${x(data.length - 1)},${height - pad.bottom}"/><polyline class="chart-line" points="${points}"/>${data.map((r, i) => `<circle class="chart-point" cx="${x(i)}" cy="${y(r[metric])}" r="4"><title>${esc(dateLabel(r.date))}: ${num(r[metric])} ${units}</title></circle>${i === 0 || i === data.length - 1 || i === Math.floor(data.length / 2) ? `<text class="chart-label" x="${x(i)}" y="${height - 13}" text-anchor="middle">${esc(dateLabel(r.date))}</text>` : ''}`).join('')}</svg>`;
+
+const METRICS = {
+  weight: { label: 'Peso', spoken: 'el peso', empty: '', about: 'El peso más alto de cada día.' },
+  estimatedRM: { label: 'Fuerza máx.', spoken: 'la fuerza máxima', empty: 'Se calcula con series de 1 a 12 repeticiones, y aquí todavía no hay ninguna.', about: 'Lo que podrías levantar una sola vez, calculado con tus series.' },
+  volume: { label: 'Peso movido', spoken: 'el peso movido', empty: 'Estas marcas antiguas solo guardaban el peso.', about: 'Peso por repeticiones, sumando todas tus series del día.' },
+};
+function renderExercise(group) {
+  const rms = group.records.map(record => record.estimatedRM).filter(Number.isFinite), comparison = group.records.length > 1 ? groupComparison(group) : null;
+  $('#progress-page').innerHTML = `${reviewBanner()}<button class="btn small back-button" data-action="progress-back">${icon('back')} Todos los ejercicios</button>${pageHead(esc(group.name), `Lo ${reviewState ? 'ha' : 'has'} hecho ${times(group.records.length)}.`)}
+    <div class="dashboard-grid"><div class="metric-card">${stat('Mejor peso', kilos(Math.max(...group.records.map(record => record.weight))), weightUnit(group))}</div><div class="metric-card">${stat('Fuerza máxima', rms.length ? num(Math.max(...rms)) : '—', rms.length ? weightUnit(group) : '')}</div></div>
+    ${comparisonHTML(comparison, 'detail-comparison', 'la vez anterior')}
+    <section class="chart-panel">${segmented('chart-metric', 'Qué quieres ver', 'chart-metric', Object.entries(METRICS).map(([key, { label }]) => [key, label]), chartMetric)}
+      <div class="chart-read"><div><span class="stat-label" id="chart-when"></span><strong class="stat-value"><span id="chart-value"></span><small class="stat-unit" id="chart-unit"></small></strong></div><span class="badge" id="chart-change" hidden></span></div>
+      <div id="chart" class="chart-host"></div><p class="chart-empty" id="chart-empty" hidden></p>
+      <label class="field compact"><span class="sr-only">Desde cuándo</span><select id="chart-range">${[['all', 'Desde el principio'], ['90', 'Últimos 3 meses'], ['30', 'Últimos 30 días']].map(([value, label]) => `<option value="${value}" ${chartRange === value ? 'selected' : ''}>${label}</option>`).join('')}</select></label>
+      <p class="caption"><span id="chart-about"></span> <button class="text-btn" data-action="glossary">¿Qué significa?</button></p></section>
+    <div class="section-heading"><h2 class="section-title">Día a día</h2><span class="caption">${weightUnit(group)}</span></div><div class="panel table-panel"><div class="table-scroll"><table class="chart-table"><thead><tr><th>Fecha</th><th>Peso</th><th>Reps</th><th>Movido</th><th>Fuerza máx.</th></tr></thead><tbody id="chart-rows"></tbody></table></div></div>`;
+  chart = createChart($('#chart'), { still: motion.still, readout: ({ value, unit, date, last }) => {
+    $('#chart-when').textContent = `${last ? 'La última vez · ' : ''}${shortDate(date)}`;
+    $('#chart-value').textContent = chartMetric === 'weight' ? kilos(value) : num(value, chartMetric === 'volume' ? 0 : 1);
+    $('#chart-unit').textContent = unit;
+  } });
+  drawChart(group);
+  segment('chart-metric');
 }
+const shortDate = date => dateLabel(date, date.slice(0, 4) === localDate().slice(0, 4) ? {} : { year: 'numeric' });
+function drawChart(group = getExerciseHistory(progressSource()).find(item => item.id === selectedExercise)) {
+  if (!group || !chart) return;
+  const cutoff = chartRange === 'all' ? -Infinity : Date.now() - Number(chartRange) * 86400000;
+  const records = group.records.filter(record => new Date(`${record.date.slice(0, 10)}T12:00:00`) >= cutoff), valid = records.filter(record => Number.isFinite(record[chartMetric]));
+  const metric = METRICS[chartMetric], from = valid[0]?.[chartMetric], to = valid.at(-1)?.[chartMetric];
+  const shown = chart.update(records, chartMetric, chartMetric === 'volume' ? 'kg' : weightUnit(group), `Gráfica de ${metric.spoken}, ${times(valid.length)}. Los mismos datos están en la tabla.`);
+  $('.chart-read').hidden = !shown;
+  $('#chart-empty').hidden = shown;
+  $('#chart-empty').textContent = records.length ? metric.empty : 'No hay entrenamientos en estas fechas.';
+  $('#chart-about').textContent = metric.about;
+  const change = valid.length > 1 && from > 0 ? Math.round((to - from) / from * 1000) / 10 : null, badge = $('#chart-change');
+  badge.hidden = change === null;
+  if (change !== null) {
+    badge.textContent = change ? `${change > 0 ? '+' : '−'}${num(Math.abs(change))} %` : 'Igual';
+    badge.className = `badge ${change > 0 ? 'done' : 'plain'}`;
+    badge.setAttribute('aria-label', change ? `${num(Math.abs(change))} por ciento ${change > 0 ? 'más' : 'menos'} que el ${shortDate(valid[0].date)}` : `Igual que el ${shortDate(valid[0].date)}`);
+  }
+  $('#chart-rows').innerHTML = [...records].reverse().map(record => `<tr><td>${esc(shortDate(record.date))}</td><td>${kilos(record.weight)}</td><td>${record.reps ?? '—'}</td><td>${Number.isFinite(record.volume) ? num(record.volume, 0) : '—'}</td><td>${Number.isFinite(record.estimatedRM) ? num(record.estimatedRM) : '—'}</td></tr>`).join('');
+}
+function openExerciseProgress(id, card) {
+  const page = $('#progress-page'), old = motion.leave(page, { copy: true, origin: card });
+  progressScroll = window.scrollY;
+  selectedExercise = id; chartMetric = 'weight'; chartRange = 'all';
+  renderProgress();
+  window.scrollTo({ top: 0, behavior: 'instant' });
+  motion.page(page, 1, old);
+}
+let progressScroll = 0;
+/** Back to the list, on the exercise it was left from. */
+function closeExercise() {
+  const page = $('#progress-page'), id = selectedExercise, old = motion.leave(page, { copy: true, origin: $('.back-button') });
+  selectedExercise = null;
+  renderProgress();
+  window.scrollTo({ top: progressScroll, behavior: 'instant' });
+  const card = $(`.exercise-progress-item[data-id="${CSS.escape(id)}"]`);
+  motion.page(page, -1, old && { ...old, origin: centerOf(card) || old.origin });
+  card?.focus({ preventScroll: true });
+}
+function centerOf(element) { const box = element?.getBoundingClientRect(); return box?.width ? { x: box.left + box.width / 2, y: box.top + box.height / 2 } : null; }
+
+// ---- Historial ----
+
+const SHOWN = 40;
+let historyShown = SHOWN;
+const newestFirst = source => [...source.sessions].sort((a, b) => new Date(b.finishedAt) - new Date(a.finishedAt));
 function renderHistory() {
-  const source = reviewState || state;
-  const sessions = [...source.sessions].sort((a, b) => new Date(b.finishedAt) - new Date(a.finishedAt));
-  $('#history-page').innerHTML = reviewBanner() + pageHead('Lo que ya has hecho', reviewState ? 'Sus sesiones.' : 'Tu historial.', `${sessions.length} ${sessions.length === 1 ? 'sesión guardada' : 'sesiones guardadas'}. Cada entrenamiento tiene su propia historia.`, reviewState ? '' : '<button class="btn secondary" data-action="export" data-kind="progress">'+icon('download')+' Exportar seguimiento</button>') + (sessions.length ? `<div class="history-list">${sessions.map(session => {
-    const summary = sessionSummary(session, source);
-    return `<article class="history-card"><div class="history-date"><b>${new Date(session.finishedAt).getDate()}</b><span>${esc(new Date(session.finishedAt).toLocaleDateString('es-ES', { month: 'short', year: 'numeric' }))}</span></div><div class="history-content"><h2>${esc(session.title)}</h2><div class="history-stats"><span>${durationLabel(summary.durationSeconds)}</span><span>${num(summary.volume)} kg</span><span>${summary.sets} series</span>${summary.recordCount ? `<span class="record-tag">${icon('trophy')} ${summary.recordCount} récords</span>` : ''}</div><p class="caption">${summary.exerciseCount} ejercicios${session.notes ? ` · ${esc(session.notes.slice(0, 90))}` : ''}</p></div><div class="button-row"><button class="icon-btn" data-action="session-detail" data-id="${esc(session.id)}" aria-label="Ver sesión ${esc(session.title)}">${icon('list')}</button><button class="icon-btn" data-action="share-session" data-id="${esc(session.id)}" aria-label="Compartir sesión ${esc(session.title)}">${icon('share')}</button></div></article>`;
-  }).join('')}</div>` : emptyState('calendar', 'Aquí se queda tu esfuerzo.', 'Al terminar una sesión, guárdala. Podrás revisarla, compartirla o enviársela a tu entrenador.', '<button class="btn primary" data-route="train">Mi próxima sesión</button>')) + (source.legacyProgress.length ? '<p class="info-box">Las cargas del historial anterior están disponibles en Progreso. No tenían series, repeticiones ni duración, así que se conservan como registros antiguos.</p>' : '');
+  const source = reviewState || state, sessions = newestFirst(source), year = new Date().getFullYear();
+  let month = '', html = '';
+  for (const session of sessions.slice(0, historyShown)) {
+    const date = new Date(session.finishedAt), key = localDate(date).slice(0, 7), summary = sessionSummary(session, source), name = dayParts(session.title).name;
+    if (key !== month) {
+      html += `${month ? '</div>' : ''}<h2 class="month-title">${esc(date.toLocaleDateString('es-ES', { month: 'long', ...(date.getFullYear() === year ? {} : { year: 'numeric' }) }))}</h2><div class="history-list">`;
+      month = key;
+    }
+    html += `<article class="history-card"><button class="history-open" data-action="session-detail" data-id="${esc(session.id)}"><span class="history-date"><b>${date.getDate()}</b><span>${esc(date.toLocaleDateString('es-ES', { weekday: 'short' }))}</span></span><span class="history-copy"><span class="history-title">${esc(name)}</span><span class="history-stats">${durationLabel(summary.durationSeconds)} · ${plural(summary.sets, 'serie', 'series')} · ${num(summary.volume, 0)} kg</span>${summary.recordCount ? `<span class="record-tag">${icon('trophy')} ${plural(summary.recordCount, 'récord', 'récords')}</span>` : ''}</span></button>${reviewState ? '' : `<div class="button-row"><button class="icon-btn plain" data-action="share-session" data-id="${esc(session.id)}" aria-label="Compartir ${esc(name)} del ${esc(dateLabel(session.finishedAt, { month: 'long' }))}">${icon('share')}</button></div>`}</article>`;
+  }
+  const more = sessions.length - historyShown;
+  $('#history-page').innerHTML = `${reviewBanner()}<div class="page-head"><div><h1>${reviewState ? 'Su' : 'Tu'} <em>historial.</em></h1>${sessions.length ? `<p class="lede">${plural(sessions.length, 'entrenamiento guardado', 'entrenamientos guardados')}.</p>` : ''}</div>${reviewState || !sessions.length ? '' : `<div class="head-actions"><button class="btn secondary small" data-action="export" data-kind="progress" aria-label="Enviar mi historial">${icon('share')} Enviar</button></div>`}</div>`
+    + (sessions.length ? `${html}</div>${more > 0 ? `<div class="quiet-row"><button class="btn secondary" data-action="history-more">Ver ${more === 1 ? 'el anterior' : 'anteriores'}</button></div>` : ''}` : emptyState('calendar', 'Aquí se queda todo lo que entrenas.', 'Al terminar un entrenamiento, guárdalo. Podrás verlo y compartirlo cuando quieras.', reviewState ? '' : '<button class="btn primary" data-route="train">Ir a entrenar</button>'))
+    + (source.legacyProgress.length ? '<p class="info-box">Tus pesos de la app anterior están en Progreso. No guardaban las repeticiones, por eso no salen aquí.</p>' : '');
 }
-function showSession(session) {
-  const summary = sessionSummary(session, reviewState || state);
-  showDialog(dateLabel(session.finishedAt, { year: 'numeric' }), session.title, `<div class="stats-row">${stat('Duración', durationLabel(summary.durationSeconds))}${stat('Volumen', num(summary.volume), ' kg')}${stat('Series', summary.sets)}</div>${session.exercises.filter(ex => ex.sets.some(s => s.done)).map(ex => `<section class="session-detail-exercise"><h3>${esc(ex.name)}</h3><p class="caption">${ex.sets.filter(s => s.done).map(s => `${num(s.weight)} ${weightUnit(ex)} × ${s.reps}`).join(' &nbsp;·&nbsp; ')}</p></section>`).join('')}${session.notes ? `<p class="info-box">${esc(session.notes)}</p>` : ''}`, reviewState ? '' : 'Compartir sesión', reviewState ? null : () => { $('#app-dialog').close(); openShare(session); });
+function showSession(id) {
+  const source = reviewState || state, session = source.sessions.find(item => item.id === id);
+  if (!session) return;
+  const summary = sessionSummary(session, source), { name } = dayParts(session.title);
+  showDialog({
+    label: dateLabel(session.finishedAt, { weekday: 'long', month: 'long', year: 'numeric' }), title: esc(name),
+    body: `${sessionStats(summary)}${session.exercises.filter(entry => doneSets(entry).length).map(entry => {
+      const record = recordOf(session, summary, entry);
+      return `<section class="session-detail-exercise"><h3>${esc(entry.name)}</h3><p class="caption">${doneSets(entry).map(setText).join(' · ')}${entry.weightMode === 'perDumbbell' ? ' (por mancuerna)' : ''}</p>${record ? `<span class="record-tag">${icon('trophy')} ${recordText(record)}</span>` : ''}</section>`;
+    }).join('')}${session.notes ? `<p class="exercise-note">${icon('note')}<span>${esc(session.notes)}</span></p>` : ''}${reviewState ? '' : row('delete-session', 'trash', 'Borrar este entrenamiento', '', { data: `data-id="${esc(id)}"`, look: 'danger', end: '' })}`,
+    extra: reviewState ? '' : `<button class="btn secondary" data-action="share-session" data-id="${esc(id)}">${icon('share')} Compartir</button>`, cancel: 'Cerrar',
+  });
 }
+function deleteSession(id) {
+  const session = state.sessions.find(item => item.id === id);
+  if (!session) return;
+  showDialog({
+    label: dayParts(session.title).name, title: '¿Borrar <em>este entrenamiento?</em>', body: `<p>Es el del ${esc(dateLabel(session.finishedAt, { weekday: 'long', month: 'long' }))}. También se quita de tu progreso y no se puede deshacer.</p>`, confirm: 'Borrar entrenamiento', danger: true,
+    action: () => { if (!commit(s => { s.sessions = s.sessions.filter(item => item.id !== id); })) return; closeDialog(); renderPage(); syncDock(); toast('Entrenamiento borrado.'); },
+  });
+}
+
+// ---- Rutina ----
+
+const canEdit = () => { if (!state.activeSession) return true; toast(BUSY); return false; };
 function renderRoutine() {
-  $('#routine-page').innerHTML = pageHead('Un plan que se adapta a ti', 'Tu rutina.', esc(state.routine.name || 'Mi rutina'), `<button class="btn secondary" data-action="import">Importar rutina</button><button class="btn primary" data-action="add-day">${icon('plus')} Añadir día</button>`) + `
-    <div class="button-row routine-toolbar"><button class="btn subtle small" data-action="rename-routine">${icon('edit')} Nombre del plan</button><button class="btn subtle small" data-action="export" data-kind="routine">${icon('share')} Exportar rutina</button><button class="btn secondary small" data-action="routine-templates">Elegir una plantilla</button><button class="btn subtle small" data-action="blank-routine">Crear desde cero</button><button class="btn subtle small" data-action="original-routine">Usar plan original</button></div>
-    <div class="routine-days">${state.routine.days.map((day, dayIndex) => `<section class="routine-day panel"><div class="routine-day-header"><div><p class="eyebrow">Día ${dayIndex + 1}</p><h2>${esc(day.title)}</h2></div><button class="icon-btn" data-action="edit-day" data-day="${dayIndex}" aria-label="Editar ${esc(day.title)}">${icon('edit')}</button></div>${day.exercises.map((ex, index) => `<div class="routine-exercise-row"><div><h3>${esc(ex.name)}</h3><p class="caption">${ex.sets ? `${ex.sets} series · ${esc(ex.reps)} reps · ${num((ex.timer || 1.5) * 60, 0)} s descanso` : esc(ex.note || 'Nota de la rutina')}</p></div><button class="icon-btn" data-action="edit-exercise" data-day="${dayIndex}" data-index="${index}" aria-label="Editar ${esc(ex.name)}">${icon('edit')}</button></div>`).join('') || '<p class="routine-empty caption">Añade tu primer ejercicio.</p>'}<button class="btn subtle small" data-action="add-exercise" data-day="${dayIndex}">${icon('plus')} Añadir ejercicio</button></section>`).join('')}</div>`;
+  const { days, name } = state.routine, busy = Boolean(state.activeSession), training = days.filter(day => !isRestDay(day)).length, rest = days.length - training;
+  $('#routine-page').innerHTML = `${pageHead('Tu <em>rutina.</em>')}
+    <section class="plan-card"><div class="plan-top"><div><h2 class="plan-name">${esc(name || 'Mi rutina')}</h2><p class="caption">${plural(training, 'día de entrenamiento', 'días de entrenamiento')}${rest ? ` · ${rest} de descanso` : ''}</p></div>${busy ? '' : `<button class="icon-btn plain" data-action="rename-routine" aria-label="Cambiar el nombre del plan">${icon('edit')}</button>`}</div>
+      <div class="button-row"><button class="btn secondary" data-action="routine-templates">${icon('layers')} Cambiar de plan</button><button class="btn secondary" data-action="export" data-kind="routine" aria-label="Enviar mi rutina">${icon('share')} Enviar</button></div></section>
+    ${busy ? `<p class="info-box">${BUSY}</p>` : ''}
+    <div class="routine-days">${days.map((day, index) => routineDay(day, index, busy)).join('')}</div>
+    ${busy ? '' : `<button class="btn add-day" data-action="add-day">${icon('plus')} Añadir un día</button>`}`;
 }
-function canEditRoutine() { if (state.activeSession) { toast('Termina o descarta tu sesión en curso antes de cambiar la rutina.', true); return false; } return true; }
+function routineDay(day, index, busy) {
+  const { name } = dayParts(day.title), count = trainableExercises(day).length, id = `routine-${index}`;
+  const summary = count ? `${plural(count, 'ejercicio', 'ejercicios')} · ${plural(plannedSets(day), 'serie', 'series')}` : isUnfinished(day) ? 'Todavía vacío' : 'Sin ejercicios';
+  const rows = day.exercises.map((exercise, at) => {
+    const copy = `<span><b>${esc(exercise.name)}</b><small>${exercise.sets ? `${esc(goalText(exercise))} · descanso ${restShort(restSeconds(exercise))}` : esc(exercise.note || 'Nota')}</small></span>`;
+    return busy ? `<div class="row-btn">${copy}</div>` : `<button class="row-btn" data-action="edit-exercise" data-day="${index}" data-index="${at}">${copy}${icon('chevron')}</button>`;
+  }).join('');
+  return `<details class="routine-day ${count ? '' : 'is-rest'}" data-fold="${id}" ${openFolds.has(id) ? 'open' : ''}><summary><span class="day-chip">${weekdayOf(day.title) === null ? index + 1 : esc(dayTab(day.title))}</span><span class="routine-copy"><h2>${esc(name)}</h2><span class="caption">${summary}</span></span>${icon('down')}</summary>
+    <div class="fold-body"><div class="fold-inner routine-body">${rows}${busy ? '' : `<div class="button-row"><button class="btn secondary small" data-action="add-exercise" data-day="${index}">${icon('plus')} Añadir ejercicio</button><button class="btn subtle small" data-action="edit-day" data-day="${index}">Editar día</button></div>`}</div></div></details>`;
+}
+function forgetRoutineFolds() { for (const id of [...openFolds]) if (id.startsWith('routine-')) openFolds.delete(id); }
+const formError = '<p id="form-error" class="form-error" role="alert"></p>';
+function fail(message, field) { $('#form-error').textContent = message; if (field) { $(field).focus(); $(field).setAttribute('aria-invalid', 'true'); } }
+/** Where something goes in a list. Only offered when there is more than one place. */
+const placeField = (id, count, at) => count < 2 ? '' : `<label class="field">Lugar en la lista<select id="${id}">${Array.from({ length: count }, (_, i) => `<option value="${i}" ${i === at ? 'selected' : ''}>${i + 1}.º</option>`).join('')}</select></label>`;
+const move = (list, from, to) => list.splice(to, 0, list.splice(from, 1)[0]);
+
+function renameRoutine() {
+  if (!canEdit()) return;
+  showDialog({
+    title: 'El nombre <em>de tu plan</em>', body: `<label class="field">Nombre<input id="routine-name" maxlength="100" value="${esc(state.routine.name || 'Mi rutina')}" enterkeyhint="done"></label>${formError}`, confirm: 'Guardar',
+    action: () => { const name = $('#routine-name').value.trim(); if (!name) { fail('Escribe un nombre.', '#routine-name'); return; } if (commit(s => { s.routine.name = name; })) { closeDialog(); renderRoutine(); } },
+  });
+}
 function dayEditor(index = null) {
-  if (!canEditRoutine()) return;
-  showDialog('Mi rutina', index === null ? 'Añadir un día' : 'Editar día', `<label class="field">Nombre del día<input id="day-name" maxlength="100" value="${esc(index === null ? '' : state.routine.days[index].title)}" placeholder="Por ejemplo: Lunes · Torso"></label><p id="form-error" class="form-error" role="alert"></p>${index !== null && state.routine.days.length > 1 ? `<button class="btn danger small" data-action="delete-day" data-day="${index}">Eliminar día de la rutina</button>` : ''}`, 'Guardar día', () => {
-    const title = $('#day-name').value.trim();
-    if (!title) { $('#form-error').textContent = 'Escribe un nombre para el día.'; return; }
-    if (state.routine.days.length >= 31 && index === null) { $('#form-error').textContent = 'La rutina admite hasta 31 días.'; return; }
-    if (commit(s => { if (index === null) s.routine.days.push({ title, exercises: [] }); else s.routine.days[index].title = title; })) { $('#app-dialog').close(); renderRoutine(); }
+  if (!canEdit()) return;
+  const { days } = state.routine, adding = index === null;
+  showDialog({
+    title: adding ? 'Un día <em>más</em>' : 'Editar <em>este día</em>',
+    body: `<div class="form-stack"><label class="field">Nombre del día<input id="day-name" maxlength="100" value="${esc(adding ? '' : days[index].title)}" placeholder="Lunes • Pecho y espalda" enterkeyhint="done"></label><p class="caption">Si empieza por un día de la semana, la app lo abrirá sola ese día.</p>${adding ? '' : placeField('day-place', days.length, index)}</div>${formError}${!adding && days.length > 1 ? row('delete-day', 'trash', 'Quitar este día', '', { data: `data-day="${index}"`, look: 'danger', end: '' }) : ''}`,
+    confirm: adding ? 'Añadir día' : 'Guardar',
+    action: () => {
+      const title = $('#day-name').value.trim();
+      if (!title) { fail('Escribe un nombre para el día.', '#day-name'); return; }
+      if (adding && days.length >= LIMITS.days) { fail(`Tu plan puede tener hasta ${LIMITS.days} días.`); return; }
+      const at = adding ? days.length : Number($('#day-place')?.value ?? index);
+      if (!commit(s => { if (adding) s.routine.days.push({ title, exercises: [] }); else { s.routine.days[index].title = title; move(s.routine.days, index, at); } })) return;
+      forgetRoutineFolds(); openFolds.add(`routine-${at}`);
+      closeDialog(); planChanged();
+    },
   });
 }
+const RESTS = [10, 15, 20, 30, 45, 60, 75, 90, 105, 120, 135, 150, 165, 180, 210, 240, 270, 300, 360, 420, 480, 540, 600, 720, 900];
+const EFFORTS = ['RIR 0', 'RIR 0-1', 'RIR 1', 'RIR 1-2', 'RIR 2', 'RIR 2-3', 'RIR 3', 'RIR 3-4', 'RIR 4'];
+const choices = (list, current, label) => list.map(value => `<option value="${esc(value)}" ${String(value) === String(current) ? 'selected' : ''}>${esc(label(value))}</option>`).join('');
 function exerciseEditor(dayIndex, index = null) {
-  if (!canEditRoutine()) return;
-  const ex = index === null ? {} : state.routine.days[dayIndex].exercises[index];
-  showDialog('Mi rutina', index === null ? 'Nuevo ejercicio' : 'Editar ejercicio', `<div class="form-grid"><label class="field full">Nombre<input id="ex-name" maxlength="140" value="${esc(ex.name)}" placeholder="Press banca con barra"></label><label class="field">Series<input id="ex-sets" type="number" inputmode="numeric" min="1" max="30" value="${ex.sets || 3}"></label><label class="field">Repeticiones objetivo<input id="ex-reps" maxlength="20" value="${esc(ex.reps || '8-12')}"></label><label class="field">Descanso (segundos)<input id="ex-rest" type="number" inputmode="numeric" min="10" max="900" value="${Math.round((ex.timer || 1.5) * 60)}"></label><label class="field">RIR (opcional)<input id="ex-rir" maxlength="30" value="${esc(ex.rir || '')}" placeholder="RIR 2"></label><label class="field full">Cómo registras el peso<select id="ex-weight-mode"><option value="total" ${ex.weightMode !== 'perDumbbell' ? 'selected' : ''}>Carga total · barra, máquina o una mancuerna</option><option value="perDumbbell" ${ex.weightMode === 'perDumbbell' ? 'selected' : ''}>Dos mancuernas · peso de una</option></select><span class="caption">Con dos mancuernas, el volumen cuenta ambas. La carga y el 1RM se muestran por mancuerna.</span></label><label class="field full">Grupo muscular (opcional)<select id="ex-muscle"><option value="">Sin especificar</option>${Object.entries(muscleLabels).map(([value,label]) => `<option value="${value}" ${ex.muscleGroup === value ? "selected" : ""}>${label}</option>`).join("")}</select></label><label class="field full">Nota (opcional)<textarea id="ex-note" maxlength="1000">${esc(ex.note)}</textarea></label></div><p id="form-error" class="form-error" role="alert"></p>${index !== null ? `<button class="btn danger small" data-action="delete-exercise" data-day="${dayIndex}" data-index="${index}">Eliminar ejercicio del plan</button>` : ''}`, 'Guardar ejercicio', () => {
-    const name = $('#ex-name').value.trim(), sets = Number($('#ex-sets').value), rest = Number($('#ex-rest').value), reps = $('#ex-reps').value.trim();
-    if (!name || !reps || !Number.isInteger(sets) || sets < 1 || sets > 30 || !Number.isFinite(rest) || rest < 10 || rest > 900) { $('#form-error').textContent = 'Completa el nombre, 1–30 series, repeticiones y un descanso de 10–900 segundos.'; return; }
-    if (index === null && state.routine.days[dayIndex].exercises.length >= 50) { $('#form-error').textContent = 'El día admite hasta 50 ejercicios.'; return; }
-    const muscleGroup = $('#ex-muscle').value;
-    const next = { id: ex.id || uid(), name, sets, reps, weightMode: $('#ex-weight-mode').value, timer: rest / 60, rest: `${rest} s`, rir: $('#ex-rir').value.trim(), note: $('#ex-note').value.trim(), ...(muscleGroup ? { muscleGroup } : {}) };
-    if (commit(s => { if (index === null) s.routine.days[dayIndex].exercises.push(next); else s.routine.days[dayIndex].exercises[index] = next; })) { $('#app-dialog').close(); renderRoutine(); }
+  if (!canEdit()) return;
+  const list = state.routine.days[dayIndex].exercises, exercise = index === null ? {} : list[index], adding = index === null, note = !adding && !exercise.sets;
+  if (adding && list.length >= LIMITS.exercises) { toast(`Un día puede tener hasta ${LIMITS.exercises} ejercicios.`); return; }
+  const rest = restSeconds(exercise), effort = exercise.rir || '', count = list.length + (adding ? 1 : 0), at = adding ? count - 1 : index;
+  const noteField = `<label class="field">${note ? 'Texto' : 'Nota'}<textarea id="ex-note" maxlength="1000" placeholder="Algo que quieras recordar al hacerlo">${esc(exercise.note)}</textarea></label>`;
+  showDialog({
+    label: dayParts(state.routine.days[dayIndex].title).name, title: adding ? 'Nuevo <em>ejercicio</em>' : note ? 'Editar <em>esta nota</em>' : 'Editar <em>ejercicio</em>',
+    body: `<div class="form-stack"><label class="field">Nombre<input id="ex-name" maxlength="140" value="${esc(exercise.name)}" placeholder="Press de banca con barra" enterkeyhint="done"></label>${note ? noteField : `
+      <div class="form-grid three"><label class="field">Series<select id="ex-sets">${choices(Array.from({ length: LIMITS.sets }, (_, i) => i + 1), exercise.sets || 3, value => value)}</select></label>
+      <label class="field">Repeticiones<input id="ex-reps" maxlength="20" value="${esc(exercise.reps || '8-12')}" placeholder="8-12" enterkeyhint="done"></label>
+      <label class="field">Descanso<select id="ex-rest">${choices(RESTS.includes(rest) ? RESTS : [...RESTS, rest].sort((a, b) => a - b), rest, restShort)}</select></label></div>
+      <label class="field">Esfuerzo<select id="ex-rir"><option value="">Sin indicar</option>${choices(!effort || EFFORTS.includes(effort) ? EFFORTS : [...EFFORTS, effort], effort, value => sentence(effortText(value)))}</select></label>
+      <label class="field">Qué peso anotas<select id="ex-weight-mode"><option value="total">El total</option><option value="perDumbbell" ${exercise.weightMode === 'perDumbbell' ? 'selected' : ''}>El de una mancuerna (uso dos)</option></select></label>
+      ${fold('editor', 'more', 'Más opciones', '', `<div class="form-stack"><label class="field">Músculo principal<select id="ex-muscle"><option value="">Sin indicar</option>${Object.entries(muscleLabels).map(([value, label]) => `<option value="${value}" ${exercise.muscleGroup === value ? 'selected' : ''}>${label}</option>`).join('')}</select></label>${placeField('ex-place', count, at)}${noteField}</div>`)}`}</div>${formError}${adding ? '' : row('delete-exercise', 'trash', note ? 'Quitar esta nota' : 'Quitar este ejercicio', '', { data: `data-day="${dayIndex}" data-index="${index}"`, look: 'danger', end: '' })}`,
+    confirm: adding ? 'Añadir ejercicio' : 'Guardar',
+    action: () => {
+      const name = $('#ex-name').value.trim();
+      if (!name) { fail('Escribe el nombre del ejercicio.', '#ex-name'); return; }
+      let next = { ...exercise, name, note: $('#ex-note').value.trim() };
+      if (!note) {
+        const reps = $('#ex-reps').value.trim(), seconds = Number($('#ex-rest').value), muscleGroup = $('#ex-muscle').value;
+        if (!reps) { fail('Escribe cuántas repeticiones quieres hacer. Por ejemplo, 8-12.', '#ex-reps'); return; }
+        next = { id: exercise.id || uid(), name, sets: Number($('#ex-sets').value), reps, weightMode: $('#ex-weight-mode').value, timer: seconds / 60, rest: `${seconds} s`, rir: $('#ex-rir').value, note: next.note, ...(muscleGroup ? { muscleGroup } : {}) };
+      }
+      const place = Number($('#ex-place')?.value ?? at);
+      if (commit(s => { const { exercises } = s.routine.days[dayIndex]; if (adding) exercises.push(next); else exercises[index] = next; move(exercises, at, place); })) { closeDialog(); planChanged(); }
+    },
   });
+}
+/** Asks before taking something out of the plan. What was trained stays in the history. */
+function removeFromPlan(title, text, confirm, change) {
+  if (!canEdit()) return;
+  showDialog({ title, body: `<p>${text}</p>`, confirm, danger: true, action: () => { if (commit(change)) { closeDialog(); planChanged(); } } });
+}
+function deleteDay(index) {
+  removeFromPlan('¿Quitar <em>este día?</em>', `«${esc(dayParts(state.routine.days[index].title).name)}» sale de tu plan. Tu historial se queda.`, 'Quitar día', s => {
+    s.routine.days.splice(index, 1);
+    forgetRoutineFolds();
+  });
+}
+function deleteExercise(dayIndex, index) {
+  removeFromPlan('¿Quitar <em>del plan?</em>', `«${esc(state.routine.days[dayIndex].exercises[index].name)}» sale de este día. Lo que ya has entrenado se queda en tu progreso.`, 'Quitar del plan', s => { s.routine.days[dayIndex].exercises.splice(index, 1); });
+}
+/** The plan is another one: show it, and let Entrenar choose its day again. */
+function planChanged() {
+  if (!state.activeSession) { rememberDay(null); weekShift = 0; openExercise = null; state.selectedDay = dayForNow(false); }
+  if (route === 'routine') renderRoutine(); else renderPage();
+  syncDock();
+}
+function usePlan(routine, message) {
+  if (!commit(s => { s.routine = normalizeRoutine(structuredClone(routine)); s.week = 1; })) return;
+  forgetRoutineFolds();
+  closeDialog();
+  planChanged();
+  toast(message);
 }
 function replaceRoutine(routine) {
-  if (!canEditRoutine()) return;
-  showDialog('Cambiar plan', 'Preparar una nueva rutina', '<p>La rutina actual se sustituirá. Tu historial y tus marcas se conservarán. Puedes exportar el plan actual antes de continuar.</p>', 'Usar esta rutina', () => {
-    if (commit(s => { s.routine = normalizeRoutine(routine); s.selectedDay = 0; })) { $('#app-dialog').close(); renderRoutine(); toast('Rutina preparada. Tu historial se ha conservado.'); }
+  if (!canEdit()) return;
+  showDialog({
+    title: '¿Cambiar <em>de plan?</em>', body: `<p>«${esc(state.routine.name || 'Mi rutina')}» dejará de ser tu rutina. Tu historial y tus marcas se quedan.</p>${row('export', 'download', 'Guardar antes mi plan actual', '', { data: 'data-kind="routine"' })}`, confirm: 'Cambiar de plan',
+    action: () => usePlan(routine, 'Plan cambiado.'),
   });
 }
 function chooseTemplate() {
-  if (!canEditRoutine()) return;
-  showDialog('Un punto de partida', 'Elige cómo entrenar.', `<p>Son planes base editables. Puedes revisar los ejercicios antes de elegir y adaptar las series, los descansos y los días.</p><div class="template-options">${ROUTINE_TEMPLATES.map(template => `<section class="template-option"><h3>${esc(template.name)}</h3><p class="caption">${esc(template.description)}</p><div class="button-row">${template.options.map(option => `<button class="btn secondary small" data-action="preview-template" data-template="${esc(template.id)}" data-days="${option.days}">${esc(option.label)}</button>`).join('')}</div></section>`).join('')}</div>`);
-}
-function previewTemplate(id, days) {
-  const template = ROUTINE_TEMPLATES.find(item => item.id === id);
-  const option = template?.options.find(item => item.days === days);
-  if (!option || !canEditRoutine()) return;
-  showDialog('Plantilla editable', option.routine.name, `<p>Este plan sustituirá tu rutina actual y conservará tus entrenamientos guardados.</p><div class="template-options">${option.routine.days.map(day => `<section class="template-option"><h3>${esc(day.title)}</h3><p class="caption">${day.exercises.map(ex => esc(ex.name)).join(' · ')}</p></section>`).join('')}</div>`, 'Usar esta plantilla', () => {
-    if (commit(s => { s.routine = normalizeRoutine(structuredClone(option.routine)); s.selectedDay = 0; })) { $('#app-dialog').close(); renderRoutine(); toast('Plantilla preparada. Puedes adaptar todos sus ejercicios.'); }
+  if (!canEdit()) return;
+  showDialog({
+    title: 'Elige <em>cómo entrenar.</em>', cancel: '',
+    body: `<p>Tu historial se queda aunque cambies de plan.</p><div class="template-options">${ROUTINE_TEMPLATES.map(template => `<section class="template-option"><h3>${esc(template.name)}</h3><p class="caption">${esc(template.description)}</p><div class="button-row">${template.options.map(option => `<button class="btn secondary small" data-action="preview-template" data-template="${esc(template.id)}" data-days="${option.days}">${esc(option.label)}</button>`).join('')}</div></section>`).join('')}</div>
+      <div class="sheet-rows">${row('blank-routine', 'plus', 'Empezar un plan vacío', 'Tú añades los días y los ejercicios.')}${row('original-routine', 'undo', 'Volver al plan original', esc(defaultRoutineData.name))}${row('import', 'upload', 'Abrir un plan que te han enviado', 'Un archivo de Repite.')}</div>`,
   });
 }
-function confirmClearHistory() {
-  showDialog('Borrar historial', '¿Estás seguro?', `<p>Se borrarán <b>${state.sessions.length} ${state.sessions.length === 1 ? 'sesión' : 'sesiones'}</b>, <b>${state.legacyProgress.length} ${state.legacyProgress.length === 1 ? 'carga antigua' : 'cargas antiguas'}</b>, sus gráficas, marcas y copias de recuperación guardadas en este navegador.</p><p>La rutina, tu perfil y la sesión en curso se conservarán. Esta acción no se puede deshacer desde la app. Si quieres recuperar el historial después, exporta una copia antes de borrar.</p><p id="form-error" class="form-error" role="alert"></p>`, 'Sí, borrar mi historial', () => {
-    try {
-      state = clearHistory(state);
-      storageRecovery = null; reviewState = null; selectedExercise = null;
-      $('#app-dialog').close(); renderSettings(); toast('Tu historial se ha borrado.');
-    } catch (error) {
-      if (error.state) { state = error.state; reviewState = null; selectedExercise = null; }
-      $('#form-error').textContent = error.message || 'No se pudo borrar el historial. Inténtalo otra vez.';
-    }
-  }, true);
-  const backup = document.createElement('button'); backup.className = 'btn secondary'; backup.textContent = 'Exportar copia antes';
-  backup.addEventListener('click', () => downloadJSON('backup'));
-  $('#dialog-footer').prepend(backup);
-  $('[data-action="close-dialog"]', $('#dialog-footer')).focus();
+function previewTemplate(id, days) {
+  const template = ROUTINE_TEMPLATES.find(item => item.id === id), option = template?.options.find(item => item.days === days);
+  if (!option || !canEdit()) return;
+  showDialog({
+    label: `${template.name} · ${option.label}`, title: 'Así queda <em>tu semana.</em>',
+    body: option.routine.days.map(day => `<section class="session-detail-exercise"><h3>${esc(day.title)}</h3><p class="caption">${day.exercises.map(exercise => esc(exercise.name)).join(' · ')}</p></section>`).join(''),
+    confirm: 'Usar este plan', cancel: '', extra: '<button class="btn subtle" data-action="routine-templates">Ver otros</button>',
+    action: () => usePlan(option.routine, 'Plan listo. Puedes cambiar lo que quieras.'),
+  });
 }
+
+// ---- Perfil ----
+
 function renderSettings() {
-  $('#settings-page').innerHTML = pageHead('Tu espacio', 'A tu manera.', 'Tu perfil, tu estilo y tus datos, siempre contigo.') + `<section class="settings-guide"><div><h2>Guías de Repite</h2><p class="caption">Repasa lo básico o recorre todas las pantallas. Puedes volver cuando quieras.</p></div><div class="button-row"><button class="btn secondary small" data-action="open-guide" data-guide-mode="simple">Tutorial rápido</button><button class="btn secondary small" data-action="open-guide" data-guide-mode="detailed">Guía detallada</button></div></section>` + (storageRecovery?.raw ? '<div class="info-box"><p>Hay una copia de datos que no se pudo leer. Puedes descargar el archivo original para recuperarlo.</p><button class="btn secondary small" data-action="export-recovery">Descargar original para recuperar</button></div>' : '') + `
-    <div class="settings-grid"><section class="settings-panel panel"><h2 class="section-title">Tu perfil</h2><p class="caption">Este @usuario aparecerá por defecto en tus imágenes.</p><form id="profile-form"><label class="field">Nombre<input name="displayName" autocomplete="nickname" maxlength="80" placeholder="Cómo te llamas" value="${esc(state.profile.displayName)}"></label><label class="field">@usuario<input name="handle" autocapitalize="none" spellcheck="false" maxlength="60" placeholder="@tuusuario" value="${esc(state.profile.handle)}"></label><button class="btn primary" type="submit">Guardar perfil</button></form></section>
-    <section class="settings-panel panel"><h2 class="section-title">Apariencia</h2><p class="caption">Un espacio tranquilo para concentrarte.</p><div class="segmented"><button data-action="theme" data-value="dark" class="${document.documentElement.dataset.theme === 'dark' ? 'active' : ''}">${icon('moon')} Oscuro</button><button data-action="theme" data-value="light" class="${document.documentElement.dataset.theme === 'light' ? 'active' : ''}">${icon('sun')} Claro</button></div><h3 class="section-subtitle">En tu iPhone</h3><p class="caption">Abre la app en Safari, pulsa Compartir y «Añadir a pantalla de inicio». Después de la primera visita, podrás usarla sin conexión.</p></section>
-    <section class="settings-panel panel full"><h2 class="section-title">Tus datos van contigo.</h2><p class="caption">Guarda una copia, cambia de dispositivo o envía tu seguimiento a un entrenador. Los archivos se importan desde aquí.</p><div class="export-options">${[['routine', 'Solo la rutina', 'Días, ejercicios, series objetivo y descansos.'], ['progress', 'Seguimiento y progresión', 'Sesiones, pesos, repeticiones y registros antiguos.'], ['backup', 'Copia completa', 'Rutina, historial, perfil y sesión en curso.']].map(([kind, label, description]) => `<div class="export-option"><div><h3>${label}</h3><p class="caption">${description}</p></div><button class="btn secondary small" data-action="export" data-kind="${kind}">${icon('download')} Exportar</button></div>`).join('')}</div><button class="btn primary" data-action="import">Importar archivo JSON</button><p class="info-box">Al importar seguimiento, se añade sin duplicar sesiones. Importar una rutina conserva tu historial. Los datos se guardan en este dispositivo: exporta una copia para llevarlos a otro.</p></section><section class="settings-panel panel full"><h2 class="section-title">Empezar un historial nuevo</h2><p class="caption">Puedes borrar tus sesiones, cargas antiguas y copias de recuperación guardadas en este navegador. La app pedirá confirmación antes de hacerlo.</p><button class="btn danger" data-action="clear-history">Borrar todo mi historial</button></section></div>`;
+  const { displayName, handle } = state.profile, theme = document.documentElement.dataset.theme, { device } = alarm.status();
+  $('#settings-page').innerHTML = `${pageHead('A tu <em>manera.</em>')}
+    ${storageRecovery?.raw ? `<div class="info-box"><p>Hay una copia de tus datos que no se pudo abrir. Guárdala: puede servir para recuperarlos.</p><button class="btn secondary small" data-action="export-recovery">Guardar la copia</button></div>` : ''}
+    <div class="settings-grid">
+    <section class="settings-panel"><form id="profile-form"><div class="profile-top"><span class="avatar" id="avatar" aria-hidden="true">${displayName ? esc(initials(displayName)) : icon('user')}</span><label class="field">Tu nombre<input name="displayName" autocomplete="nickname" maxlength="80" placeholder="Cómo te llamas" value="${esc(displayName)}" enterkeyhint="done"></label></div><label class="field">Tu @usuario<input name="handle" autocapitalize="none" autocomplete="off" spellcheck="false" maxlength="60" placeholder="@tuusuario" value="${esc(handle)}" enterkeyhint="done"></label><p class="caption">Sale en las imágenes que compartes. Se guarda solo.</p><button type="submit" hidden></button></form></section>
+    ${restPanel()}
+    <section class="settings-panel"><h2>Aspecto</h2>${segmented('theme-choice', 'Aspecto', 'theme', [['dark', 'Oscuro', 'moon'], ['light', 'Claro', 'sun']], theme)}</section>
+    ${device.ios && !device.installed ? `<section class="settings-panel"><h2>Ponla en tu pantalla de inicio</h2><p class="caption">En Safari, pulsa Compartir ${icon('share')} y elige «Añadir a pantalla de inicio». Se abre como una app más y funciona sin conexión.${state.sessions.length ? ' Guarda antes una copia: la app nueva empieza vacía y ahí podrás abrirla.' : ''}</p></section>` : ''}
+    <section class="settings-panel"><h2>Ayuda</h2>${row('open-guide', 'play', 'Tutorial rápido', '4 pasos', { data: 'data-guide-mode="simple"' })}${row('open-guide', 'book', 'Guía detallada', '7 pasos', { data: 'data-guide-mode="detailed"' })}${row('glossary', 'help', '¿Qué significa?', 'Las palabras del gimnasio, explicadas')}</section>
+    <section class="settings-panel full"><h2>Tus datos</h2><p class="caption">Están solo en este móvil. Guarda una copia de vez en cuando y antes de cambiar de teléfono.</p>${row('export', 'download', 'Guardar una copia', 'Rutina, historial y perfil', { data: 'data-kind="backup"' })}${row('import', 'upload', 'Abrir un archivo', 'Una copia tuya, o un plan o un historial que te envíen')}${row('export', 'list', 'Enviar mi rutina', 'Días, ejercicios y descansos', { data: 'data-kind="routine"' })}${row('export', 'share', 'Enviar mi historial', 'Para tu entrenador o un amigo', { data: 'data-kind="progress"' })}${row('clear-history', 'trash', 'Borrar mi historial', 'Tu rutina y tu perfil se quedan', { look: 'danger' })}</section></div>`;
+  segment('theme-choice');
 }
-function downloadJSON(kind) {
-  try {
-    const blob = new Blob([JSON.stringify(createExport(state, kind), null, 2)], { type: 'application/json' });
-    const url = URL.createObjectURL(blob), link = document.createElement('a');
-    link.href = url; link.download = `repite-${kind}-${localDate()}.json`; document.body.append(link); link.click(); link.remove(); setTimeout(() => URL.revokeObjectURL(url), 1000);
-    toast('Archivo exportado. Puedes enviarlo a tus amigos o entrenador.');
-  } catch (error) { toast(error.message, true); }
+function restPanel() {
+  const status = alarm.status(), { enabled, keepAwake, mode, can } = status, text = describe(status);
+  return `<section class="settings-panel" id="rest-panel"><h2>Al acabar el descanso</h2>
+    ${switchRow('sound', 'Sonido', text.sound, enabled && can.soundInApp, { disabled: !can.soundInApp })}
+    <div class="switch-group" ${enabled ? '' : 'hidden'}>${switchRow('awake', 'Pantalla encendida mientras descansas', text.awake, keepAwake && can.keepScreenOn, { disabled: !can.keepScreenOn })}${switchRow('locked', 'Sonar con el móvil bloqueado', text.locked, mode === 'locked')}</div>
+    <button class="btn secondary small wide" data-action="test-sound" ${enabled && can.soundInApp ? '' : 'hidden'}>${icon('bell')} Probar el sonido</button>${text.note ? `<p class="caption">${esc(text.note)}</p>` : ''}</section>`;
+}
+function changeSetting(input) {
+  const { setting } = input.dataset, on = input.checked;
+  if (setting === 'sound') { alarm.setEnabled(on); if (on) alarm.unlock(); }
+  if (setting === 'awake') alarm.setKeepAwake(on);
+  if (setting === 'locked') alarm.setMode(on ? 'locked' : 'mix');
+  const panel = $('#rest-panel');
+  if (setting === 'sound' && panel?.contains(input)) { $('.switch-group', panel).hidden = !on; $('[data-action="test-sound"]', panel).hidden = !on; }
+}
+async function testSound() {
+  toast(await alarm.test() ? '¿Lo has oído? Si no, sube el volumen y quita el modo silencio.' : 'El sonido aún no está listo. Toca otra vez.');
+}
+function confirmClearHistory() {
+  const { sessions, legacyProgress } = state;
+  showDialog({
+    label: 'Borrar mi historial', title: '¿Seguro que <em>quieres borrarlo?</em>',
+    body: `<p>Se ${sessions.length === 1 ? 'borra' : 'borran'} <b>${plural(sessions.length, 'entrenamiento', 'entrenamientos')}</b>${legacyProgress.length ? ` y <b>${plural(legacyProgress.length, 'marca antigua', 'marcas antiguas')}</b>` : ''}, con sus gráficas y sus récords. No se puede deshacer.</p><p>Tu rutina, tu perfil y el entrenamiento en marcha se quedan.</p>${row('export', 'download', 'Guardar antes una copia', '', { data: 'data-kind="backup"' })}${formError}`,
+    confirm: 'Borrar mi historial', danger: true,
+    action: () => {
+      try {
+        state = clearHistory(state);
+        storageRecovery = null; reviewState = null; selectedExercise = null;
+        closeDialog(); renderSettings(); toast('Historial borrado.');
+      } catch (error) {
+        if (error.state) { state = error.state; reviewState = null; selectedExercise = null; }
+        fail(error.message || 'No se pudo borrar. Inténtalo otra vez.');
+      }
+    },
+  });
+  $('[data-action="close-dialog"]', sheet).focus();
+}
+
+// ---- Files ----
+
+const FILES = { routine: 'Rutina', progress: 'Historial', backup: 'Copia' };
+/** On the iPhone the share sheet saves to Files or sends; elsewhere it is a download. Call it inside the tap. */
+async function sendFile(text, name) {
+  const file = new File([text], name, { type: 'application/json' });
+  if (isAppleMobile() && navigator.canShare?.({ files: [file] })) {
+    try { await navigator.share({ files: [file] }); return; }
+    catch (error) { if (error.name === 'AbortError') return; }
+  }
+  const url = URL.createObjectURL(file), link = document.createElement('a');
+  link.href = url; link.download = name;
+  document.body.append(link); link.click(); link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  toast('Archivo guardado en tus descargas.');
+}
+function exportData(kind) {
+  try { sendFile(JSON.stringify(createExport(state, kind), null, 2), `Repite-${FILES[kind]}-${localDate()}.json`); }
+  catch (error) { toast(error.message, 'error'); }
 }
 async function previewImport(file) {
   if (!file) return;
-  if (file.size > 10 * 1024 * 1024) { toast('El archivo supera el límite de 10 MB.', true); return; }
+  if (file.size > 10 * 1024 * 1024) { toast('Este archivo es demasiado grande para ser de Repite.', 'error'); return; }
   try {
-    const payload = JSON.parse(await file.text());
-    const result = importData(state, payload, 'merge');
-    if (state.activeSession && result.summary.routineUpdated) { toast('Termina tu sesión antes de importar una rutina.', true); return; }
+    let payload;
+    try { payload = JSON.parse(await file.text()); } catch { throw new Error('Este archivo no es de Repite.'); }
+    const result = importData(state, payload, 'merge'), { addedSessions = 0, addedLegacy = 0, routineUpdated } = result.summary;
+    if (state.activeSession && routineUpdated) { toast(BUSY); return; }
     const incoming = importData({ ...structuredClone(state), sessions: [], legacyProgress: [], activeSession: null, profile: { displayName: '', handle: '' } }, payload, 'merge').state;
-    showDialog('Revisar importación', 'Tus datos, sin perder lo anterior.', `<p>${incoming.profile.displayName || incoming.profile.handle ? `Seguimiento de <b>${esc(incoming.profile.displayName || incoming.profile.handle)}</b>. ` : ''}Puedes combinarlo con tus datos${incoming.sessions.length || incoming.legacyProgress.length ? ' o consultarlo por separado para revisar el progreso de un cliente o amigo' : ''}.</p><div class="stats-row">${stat('Sesiones nuevas', result.summary.addedSessions || 0)}${stat('Registros antiguos', result.summary.addedLegacy || 0)}</div><p class="info-box">${result.summary.routineUpdated ? 'Al importar, se sustituirá el plan. Tu historial se conserva.' : 'La rutina actual se conserva.'}</p>`, 'Añadir a mis datos', () => {
-      if (commit(() => { state = result.state; })) { $('#app-dialog').close(); selectedExercise = null; renderPage(); toast('Datos importados. Tu historial se ha conservado.'); }
+    const hasHistory = incoming.sessions.length + incoming.legacyProgress.length > 0, owner = incoming.profile.displayName || incoming.profile.handle;
+    showDialog({
+      label: owner ? `De ${owner}` : 'Archivo de Repite', title: hasHistory ? 'Esto es lo que <em>trae.</em>' : '¿Usar <em>este plan?</em>',
+      body: `${hasHistory ? `<div class="stats-row">${stat('Entrenamientos nuevos', addedSessions)}${incoming.legacyProgress.length ? stat('Marcas antiguas nuevas', addedLegacy) : ''}</div>` : ''}<p>${routineUpdated ? `Tu plan pasa a ser «${esc(result.state.routine.name || 'Mi rutina')}». ` : ''}${hasHistory ? 'Lo que ya tienes no se repite ni se pierde.' : 'Tu historial se queda.'}</p>${routineUpdated ? row('export', 'download', 'Guardar antes mi plan actual', '', { data: 'data-kind="routine"' }) : ''}`,
+      confirm: hasHistory ? 'Añadir a mis datos' : 'Usar este plan',
+      extra: hasHistory ? '<button class="btn secondary" id="dialog-review">Solo verlo</button>' : '',
+      action: () => { if (!commit(() => { state = result.state; })) return; selectedExercise = null; closeDialog(); if (routineUpdated) { forgetRoutineFolds(); planChanged(); } else renderPage(); syncDock(); toast('Listo. Ya está en tus datos.'); },
     });
-    if (incoming.sessions.length || incoming.legacyProgress.length) {
-      const view = document.createElement('button'); view.className = 'btn secondary'; view.textContent = 'Ver sin mezclar';
-      view.addEventListener('click', () => { reviewState = incoming; selectedExercise = null; $('#app-dialog').close(); navigate('progress'); });
-      $('#dialog-footer').prepend(view);
-    }
-  } catch (error) { toast(error.message || 'El archivo no contiene datos válidos de entrenamiento.', true); }
+    $('#dialog-review')?.addEventListener('click', () => { reviewState = incoming; selectedExercise = null; closeDialog(); navigate('progress'); });
+  } catch (error) { toast(error.message || 'Este archivo no es de Repite.', 'error'); }
 }
+
+// ---- Share an image ----
+
+const SHARE_KEY = 'repite-share'; // The look chosen last time. The photo is never kept.
+const SHARE = {
+  type: ['Qué enseñas', [['session', 'Entrenamiento'], ['record', 'Mejor peso'], ['week', 'Semana']]],
+  style: ['Fondo', [['card', 'Tarjeta'], ['transparent', 'Sin fondo'], ['photo', 'Mi foto']]],
+  format: ['Formato', [['sticker', 'Pegatina'], ['story', 'Historia'], ['square', 'Cuadrada']]],
+  theme: ['Color', [['dark', ''], ['light', '']]],
+};
+const TONES = { card: ['Oscura', 'Clara'], transparent: ['Texto claro', 'Texto oscuro'] };
+const choiceOf = (name, value) => SHARE[name][1].find(option => option[0] === value)?.[0] || SHARE[name][1][0][0];
 function openShare(session, type = 'session') {
-  sharedSession = session;
-  sharePhoto = null;
+  if (!session) return;
+  let last = {};
+  try { last = JSON.parse(localStorage.getItem(SHARE_KEY)) || {}; } catch {}
+  share = { session, type, style: last.style === 'photo' ? 'card' : choiceOf('style', last.style), format: choiceOf('format', last.format), theme: choiceOf('theme', last.theme), photo: null };
   $('#share-photo').value = '';
-  $('#share-photo-status').textContent = 'La foto se procesa en tu dispositivo.';
-  $('#share-type').value = type; $('#share-style').value = 'transparent'; $('#share-format').value = 'sticker'; $('#share-theme').value = 'dark'; $('#share-handle').value = state.profile.handle || '';
-  $('#share-status').textContent = 'Puedes colocar el PNG sobre una foto en tus historias.';
+  $('#share-controls').innerHTML = `${Object.entries(SHARE).map(([name, [label, options]]) => segmented(`share-${name}`, label, 'share-option', options, share[name])).join('')}
+    <p class="caption" id="share-photo-note" hidden>La foto no sale de tu móvil. <button class="text-btn" data-action="share-photo">Elegir otra</button></p>
+    <label class="field">Tu @usuario<input id="share-handle" type="text" maxlength="60" placeholder="@tuusuario" autocapitalize="none" autocomplete="off" spellcheck="false" enterkeyhint="done" value="${esc(state.profile.handle || '')}"></label>`;
   $('#share-file-download').hidden = true;
-  $('#share-dialog').showModal(); updateShare();
+  if (sheet.open) closeDialog();
+  shareSheet.showModal();
+  shareSheet.scrollTop = 0;
+  motion.sheetIn(shareSheet);
+  motion.words($('#share-title'));
+  updateShare();
+  for (const name of Object.keys(SHARE)) segment(`share-${name}`, true);
+}
+function shareOption(button) {
+  const name = button.parentElement.id.replace('share-', ''), { value } = button.dataset;
+  if (value === 'photo' && !share.photo) { $('#share-photo').click(); return; } // The picker only opens inside the tap.
+  share[name] = value;
+  choose(button);
+  updateShare();
+  try { localStorage.setItem(SHARE_KEY, JSON.stringify({ style: share.style, format: share.format, theme: share.theme })); } catch {}
 }
 function updateShare() {
-  if (!sharedSession) return;
-  const style = $('#share-style').value;
-  if (style === 'photo' && !sharePhoto) {
-    $('#share-status').textContent = 'Elige una foto para usar este fondo.';
-  } else $('#share-status').textContent = style === 'transparent' ? 'PNG con transparencia real. Elige texto claro u oscuro según tu foto.' : 'La fecha y tu @usuario se incluyen en la imagen.';
-  const options = { type: $('#share-type').value, style: style === 'photo' && !sharePhoto ? 'card' : style, theme: $('#share-theme').value, format: $('#share-format').value, session: sharedSession, summary: sessionSummary(sharedSession), profile: { ...state.profile, handle: $('#share-handle').value.trim() }, photo: sharePhoto, sessions: state.sessions, date: new Date(), brand: 'Repite' };
-  $('.share-preview').dataset.previewTheme = options.theme;
-  const revision = ++shareRevision;
-  shareButtons.forEach(id => { $(`#${id}`).disabled = true; });
-  shareRender = shareRender.catch(() => {}).then(() => renderShareCard($('#share-canvas'), options)).then(() => {
-    if (revision === shareRevision) shareButtons.forEach(id => { $(`#${id}`).disabled = false; });
+  if (!share) return;
+  const { session, type, style, format, theme, photo } = share, { group, focus, name } = dayParts(session.title), tones = TONES[style];
+  $('.share-preview').dataset.look = style === 'transparent' ? theme : '';
+  $('#share-photo-note').hidden = style !== 'photo';
+  $('#share-theme').hidden = !tones;
+  if (tones) $$('#share-theme button > span').forEach((text, index) => { text.textContent = tones[index]; });
+  segment('share-theme');
+  $('#share-status').textContent = style === 'transparent' ? 'Ponla encima de una foto en tus historias.' : '';
+  const options = { type, style, format, theme, photo, session, heading: group ? [group, focus] : ['', name], summary: sessionSummary(session), profile: { ...state.profile, handle: $('#share-handle').value.trim() }, sessions: state.sessions, date: new Date(), brand: 'Repite' };
+  const revision = ++shareRevision, canvas = $('#share-canvas');
+  for (const id of shareButtons) $(`#${id}`).disabled = true;
+  shareRender = shareRender.catch(() => {}).then(() => revision === shareRevision && renderShareCard(canvas, options)).then(() => {
+    if (revision !== shareRevision) return;
+    for (const id of shareButtons) $(`#${id}`).disabled = false;
   }).catch(error => { $('#share-status').textContent = error.message || 'No se pudo crear la imagen.'; throw error; });
   shareRender.catch(() => {});
 }
 async function loadSharePhoto(file) {
-  if (!file) return;
+  if (!file || !share) return;
   if (file.size > 25 * 1024 * 1024) { $('#share-status').textContent = 'Elige una foto de menos de 25 MB.'; return; }
   const url = URL.createObjectURL(file);
   try {
-    const photo = new Image(); photo.src = url; await photo.decode(); sharePhoto = photo;
-    $('#share-style').value = 'photo'; $('#share-photo-status').textContent = file.name; updateShare();
-  } catch { $('#share-status').textContent = 'No se pudo abrir esta foto. Prueba una imagen JPEG o PNG.'; }
+    const photo = new Image(); photo.src = url; await photo.decode();
+    share.photo = photo; share.style = 'photo';
+    choose($('#share-style [data-value="photo"]'));
+    updateShare();
+  } catch { $('#share-status').textContent = 'No se pudo abrir esta foto. Prueba con otra.'; }
   finally { URL.revokeObjectURL(url); }
 }
+function exportRecovery() { if (storageRecovery?.raw) sendFile(storageRecovery.raw, `Repite-recuperacion-${localDate()}.json`); }
 
+// ---- Events ----
+
+const numberOf = (button, name) => Number(button.dataset[name]);
+const cardIndex = element => Number(element.closest('.exercise-card').dataset.exerciseIndex);
+const ACTIONS = {
+  'select-day': button => {
+    const ahead = Number(button.dataset.ahead) || 0;
+    selectDay(numberOf(button, 'day'), ahead ? Number((new Date().getDay() + 6) % 7 + ahead > 6) : weekShift);
+  },
+  'start-session': startSession,
+  'resume-session': () => { if (!state.activeSession) return; if (route !== 'train') navigate('train'); else if (!isCurrentActive()) selectDay(state.activeSession.dayIndex, 0); else if (openExercise) motion.follow(cardAt(indexOf(openExercise)), $('.session-head').offsetHeight + 12); },
+  'toggle-exercise': button => { const index = cardIndex(button); openCard(openExercise === currentDay().exercises[index].id ? null : index); },
+  'complete-set': button => completeSet(cardIndex(button), Number(button.closest('.set-row').dataset.setIndex), true),
+  'add-set': button => addSet(cardIndex(button)),
+  'remove-set': button => removeSet(cardIndex(button)),
+  'manual-rest': button => { startRest(currentDay().exercises[cardIndex(button)]); syncDock(); },
+  'dock-done': button => completeSet(numberOf(button, 'exercise'), numberOf(button, 'set'), false),
+  'dock-edit': button => { const index = numberOf(button, 'exercise'); if (openExercise !== currentDay().exercises[index].id) openCard(index, true); askField(index, numberOf(button, 'set'), button.dataset.field); },
+  'dock-open': button => openCard(numberOf(button, 'exercise'), true),
+  'fill-day': button => { openFolds.add(`routine-${button.dataset.day}`); navigate('routine'); $(`[data-fold="routine-${button.dataset.day}"]`)?.scrollIntoView({ block: 'center', behavior: 'instant' }); },
+  'session-menu': sessionMenu,
+  'finish-session': finishSession,
+  'discard-session': discardSession,
+  glossary,
+  'exercise-progress': button => openExerciseProgress(button.dataset.id, button),
+  'progress-back': closeExercise,
+  'chart-metric': button => { chartMetric = button.dataset.value; choose(button); drawChart(); },
+  'session-detail': button => showSession(button.dataset.id),
+  'delete-session': button => deleteSession(button.dataset.id),
+  'history-more': () => { const last = $$('.history-open').length; historyShown += SHOWN; renderHistory(); $$('.history-open')[last]?.focus({ preventScroll: true }); },
+  'share-session': button => { if (!reviewState) openShare(state.sessions.find(session => session.id === button.dataset.id)); },
+  'share-week': () => openShare(newestFirst(state)[0], 'week'),
+  'share-option': shareOption,
+  'share-photo': () => $('#share-photo').click(),
+  'end-review': () => { reviewState = null; selectedExercise = null; navigate(route); },
+  'add-day': () => dayEditor(),
+  'edit-day': button => dayEditor(numberOf(button, 'day')),
+  'delete-day': button => deleteDay(numberOf(button, 'day')),
+  'add-exercise': button => exerciseEditor(numberOf(button, 'day')),
+  'edit-exercise': button => exerciseEditor(numberOf(button, 'day'), numberOf(button, 'index')),
+  'delete-exercise': button => deleteExercise(numberOf(button, 'day'), numberOf(button, 'index')),
+  'rename-routine': renameRoutine,
+  'routine-templates': chooseTemplate,
+  'preview-template': button => previewTemplate(button.dataset.template, numberOf(button, 'days')),
+  'blank-routine': () => replaceRoutine({ name: 'Mi rutina', days: [{ title: 'Día 1', exercises: [] }] }),
+  'original-routine': () => replaceRoutine(defaultRoutineData),
+  import: () => $('#import-file').click(),
+  export: button => exportData(button.dataset.kind),
+  'export-recovery': exportRecovery,
+  'clear-history': confirmClearHistory,
+  'open-guide': button => onboarding.open(button.dataset.guideMode),
+  'test-sound': testSound,
+  theme: button => setTheme(button.dataset.value),
+  'close-dialog': () => closeDialog(),
+};
 document.addEventListener('click', event => {
-  const routeButton = event.target.closest('[data-route]');
-  if (routeButton) { selectedExercise = null; navigate(routeButton.dataset.route); return; }
-  const button = event.target.closest('[data-action]');
-  if (!button || button.disabled) return;
-  const action = button.dataset.action;
-  switch (action) {
-    case 'select-day': {
-      const changed = state.selectedDay !== Number(button.dataset.day);
-      if (commit(s => { s.selectedDay = Number(button.dataset.day); })) { renderTrain(); if (changed) uiMotion.content($('.workout-layout')); } break;
-    }
-    case 'start-session': startSession(); break;
-    case 'resume-session': commit(s => { s.selectedDay = s.activeSession.dayIndex; }); navigate('train'); break;
-    case 'complete-set': completeSet(button); break;
-    case 'add-set': {
-      const ex = currentDay().exercises[Number(button.dataset.exerciseIndex)];
-      const entry = state.activeSession?.exercises.find(e => e.exerciseId === ex.id);
-      if (!entry) break;
-      if (entry.sets.length >= 30) { toast('Puedes registrar hasta 30 series por ejercicio.', true); break; }
-      const previous = entry.sets.filter(set => set.done).at(-1) || lastExercise(ex.name, ex.weightMode)?.sets.filter(set => set.done).at(-1);
-      if (commit(() => entry.sets.push(...createDraftSets(1, previous ? [previous] : [])))) renderTrain(); break;
-    }
-    case 'manual-rest': startRest(currentDay().exercises[Number(button.dataset.exerciseIndex)]); break;
-    case 'remove-set': {
-      const ex = currentDay().exercises[Number(button.dataset.exerciseIndex)];
-      const entry = state.activeSession?.exercises.find(e => e.exerciseId === ex.id);
-      if (!entry || entry.sets.length <= 1) break;
-      if (entry.sets.at(-1).done) { toast('Desmarca la última serie antes de quitarla.'); break; }
-      if (commit(() => entry.sets.pop())) renderTrain(); break;
-    }
-    case 'finish-session': finishSession(); break;
-    case 'discard-session': showDialog('Sesión en curso', 'Descartar este entrenamiento', '<p>Se eliminarán las series de esta sesión que todavía no has guardado. Tu historial anterior se conserva.</p>', 'Descartar sesión', () => { if (commit(s => { s.activeSession = null; })) { $('#app-dialog').close(); stopRest(); renderTrain(); } }, true); break;
-    case 'exercise-progress': selectedExercise = button.dataset.id; chartMetric = 'weight'; chartRange = 'all'; renderExerciseProgress(); window.scrollTo({ top: 0, behavior: 'instant' }); uiMotion.page($('#progress-page')); break;
-    case 'progress-back': selectedExercise = null; renderProgress(); window.scrollTo({ top: 0, behavior: 'instant' }); uiMotion.page($('#progress-page'), -1); break;
-    case 'chart-metric': chartMetric = button.dataset.value; renderExerciseProgress(); uiMotion.content($('.chart-panel')); break;
-    case 'session-detail': showSession((reviewState || state).sessions.find(s => s.id === button.dataset.id)); break;
-    case 'share-session': if (reviewState) toast('Vuelve a tus datos para compartir desde tu perfil.'); else openShare(state.sessions.find(s => s.id === button.dataset.id)); break;
-    case 'end-review': reviewState = null; selectedExercise = null; renderPage(); break;
-    case 'share-week': {
-      const latest = [...state.sessions].sort((a, b) => new Date(b.finishedAt) - new Date(a.finishedAt))[0];
-      if (!latest) toast('Guarda una sesión para compartir tu constancia.'); else openShare(latest, 'week'); break;
-    }
-    case 'add-day': dayEditor(); break;
-    case 'edit-day': dayEditor(Number(button.dataset.day)); break;
-    case 'add-exercise': exerciseEditor(Number(button.dataset.day)); break;
-    case 'edit-exercise': exerciseEditor(Number(button.dataset.day), Number(button.dataset.index)); break;
-    case 'delete-day': {
-      const day = Number(button.dataset.day);
-      showDialog('Mi rutina', 'Eliminar este día', `<p>Se eliminará «${esc(state.routine.days[day].title)}» del plan. Los entrenamientos ya guardados se conservan.</p>`, 'Eliminar día', () => { if (commit(s => { s.routine.days.splice(day, 1); s.selectedDay = Math.min(s.selectedDay, s.routine.days.length - 1); })) { $('#app-dialog').close(); renderRoutine(); } }, true); break;
-    }
-    case 'delete-exercise': {
-      const day = Number(button.dataset.day), index = Number(button.dataset.index);
-      showDialog('Mi rutina', 'Eliminar este ejercicio', '<p>Se quitará del plan. Sus registros anteriores se conservarán.</p>', 'Eliminar ejercicio', () => { if (commit(s => s.routine.days[day].exercises.splice(index, 1))) { $('#app-dialog').close(); renderRoutine(); } }, true); break;
-    }
-    case 'rename-routine': if (canEditRoutine()) showDialog('Mi rutina', 'Nombre de tu plan', `<label class="field">Nombre<input id="routine-name" maxlength="100" value="${esc(state.routine.name || 'Mi rutina')}"></label>`, 'Guardar nombre', () => { const name = $('#routine-name').value.trim(); if (!name) return; if (commit(s => { s.routine.name = name; })) { $('#app-dialog').close(); renderRoutine(); } }); break;
-    case 'routine-templates': chooseTemplate(); break;
-    case 'preview-template': previewTemplate(button.dataset.template, Number(button.dataset.days)); break;
-    case 'clear-history': confirmClearHistory(); break;
-    case 'open-guide': onboarding.open(button.dataset.guideMode); break;
-    case 'blank-routine': replaceRoutine({ name: 'Mi nueva rutina', days: [{ title: 'Día 1', exercises: [] }] }); break;
-    case 'original-routine': replaceRoutine(structuredClone(defaultRoutineData)); break;
-    case 'export': downloadJSON(button.dataset.kind); break;
-    case 'export-recovery': {
-      if (!storageRecovery?.raw) break;
-      const url = URL.createObjectURL(new Blob([storageRecovery.raw], { type: 'application/json' }));
-      const link = document.createElement('a'); link.href = url; link.download = `repite-recuperacion-${localDate()}.json`; document.body.append(link); link.click(); link.remove(); setTimeout(() => URL.revokeObjectURL(url), 1000); break;
-    }
-    case 'import': $('#import-file').click(); break;
-    case 'theme': setTheme(button.dataset.value); break;
-    case 'close-dialog': $('#app-dialog').close(); break;
+  const summary = event.target.closest('summary');
+  if (summary) {
+    const details = summary.parentElement;
+    if (!details.dataset.fold) return;
+    event.preventDefault();
+    const open = !details.open || 'folding' in details.dataset;
+    if (open && details.matches('.routine-day')) for (const other of $$('.routine-day[open]')) if (other !== details) setFold(other, false);
+    setFold(details, open);
+    return;
   }
+  const tab = event.target.closest('button[data-route]');
+  if (tab) {
+    if (tab.dataset.route === route && !reviewState) goHome();
+    else { selectedExercise = null; navigate(tab.dataset.route); }
+    return;
+  }
+  const button = event.target.closest('[data-action]');
+  if (button && !button.disabled) ACTIONS[button.dataset.action]?.(button);
 });
+
+/** Weight and reps are saved as they are typed. A finished set keeps its last good value until there is another. */
+function editSet(input) {
+  const index = cardIndex(input), row = input.closest('.set-row'), { field } = input.dataset, exercise = currentDay().exercises[index];
+  const entry = entryOf(state.activeSession, exercise), set = entry?.sets[Number(row.dataset.setIndex)];
+  if (!set) return;
+  const empty = input.value === '', value = empty ? null : Number(input.value);
+  const valid = empty ? !input.validity.badInput : field === 'weight' ? value >= 0 && value <= LIMITS.weight : Number.isInteger(value) && value >= 1 && value <= LIMITS.reps;
+  input.setAttribute('aria-invalid', String(!valid || (empty && set.done)));
+  if (set.done && (empty || !valid)) return;
+  commit(() => {
+    markSetEdited(set, field);
+    set[field] = valid ? value : null;
+    const draft = invalidSetDrafts.get(set) || {};
+    if (valid) delete draft[field]; else draft[field] = input.value;
+    invalidSetDrafts.set(set, draft);
+  });
+  restOver = false;
+  if (set.done) { $('.exercise-facts', cardAt(index)).innerHTML = facts(exercise, entry); $('.exercise-meta', cardAt(index)).textContent = cardLook(exercise, 'live', state.activeSession, '').meta; }
+  syncDock();
+}
+function saveProfile(form) {
+  const data = new FormData(form), displayName = String(data.get('displayName')).trim(), handle = String(data.get('handle')).trim().replace(/^@+/, '');
+  commit(s => { s.profile = { displayName, handle: handle ? `@${handle}` : '' }; });
+  $('#avatar').innerHTML = displayName ? esc(initials(displayName)) : icon('user');
+  $('#profile-initial').textContent = displayName ? initials(displayName) : 'Tú';
+}
 document.addEventListener('input', event => {
   const input = event.target;
-  if (input.matches('[data-field]') && isCurrentActive()) {
-    const ex = currentDay().exercises[Number(input.closest('[data-exercise-index]').dataset.exerciseIndex)];
-    const rowIndex = Number(input.closest('[data-set-index]').dataset.setIndex);
-    const value = input.value === '' ? null : Number(input.value);
-    const valid = value === null || (Number.isFinite(value) && (input.dataset.field === 'weight' ? value >= 0 && value <= 5000 : Number.isInteger(value) && value >= 1 && value <= 500));
-    input.setAttribute('aria-invalid', String(!valid));
-    commit(s => {
-      const set = s.activeSession.exercises.find(e => e.exerciseId === ex.id).sets[rowIndex];
-      markSetEdited(set, input.dataset.field);
-      if (valid) {
-        set[input.dataset.field] = Number.isFinite(value) ? value : null;
-        const draft = invalidSetDrafts.get(set);
-        if (draft) delete draft[input.dataset.field];
-      } else {
-        set[input.dataset.field] = null;
-        invalidSetDrafts.set(set, { ...invalidSetDrafts.get(set), [input.dataset.field]: input.value });
-      }
-    });
-  }
-  if (input.id === 'session-notes') commit(s => { if (isCurrentActive()) s.activeSession.notes = input.value; else s.notes = input.value; });
-  if (input.id === 'share-handle') updateShare();
+  if (input.matches('[data-field]') && isCurrentActive()) editSet(input);
+  else if (input.id === 'session-notes') commit(s => { if (isCurrentActive()) s.activeSession.notes = input.value; else s.notes = input.value; });
+  else if (input.id === 'exercise-search') searchExercises(input.value);
+  else if (input.id === 'share-handle') updateShare();
+  else if (input.closest('#profile-form')) saveProfile(input.form);
+  if (input.hasAttribute('aria-invalid') && !input.matches('[data-field]')) input.removeAttribute('aria-invalid');
 });
 document.addEventListener('change', event => {
   const input = event.target;
-  if (input.id === 'plan-week') { if (commit(s => { s.week = Number(input.value); })) renderTrain(); }
-  if (input.id === 'chart-range') { chartRange = input.value; renderExerciseProgress(); }
-  if (['share-type', 'share-style', 'share-format', 'share-theme'].includes(input.id)) updateShare();
-  if (input.id === 'share-photo') loadSharePhoto(input.files[0]);
-  if (input.id === 'import-file') { previewImport(input.files[0]); input.value = ''; }
+  if (input.id === 'plan-week') { if (commit(s => { s.week = Number(input.value); })) { $('small', input.closest('.fold')).textContent = `${input.value} de 6`; if (state.routine.name === defaultRoutineData.name) $('#week-hint').textContent = WEEK_HINTS[input.value]; } }
+  else if (input.id === 'chart-range') { chartRange = input.value; drawChart(); }
+  else if (input.id === 'share-photo') loadSharePhoto(input.files[0]);
+  else if (input.id === 'import-file') { previewImport(input.files[0]); input.value = ''; }
+  else if (input.dataset.setting) changeSetting(input);
+  else if (input.name === 'handle') input.value = state.profile.handle;
 });
-document.addEventListener('submit', event => {
-  if (event.target.id !== 'profile-form') return;
-  event.preventDefault();
-  const form = new FormData(event.target);
-  const displayName = String(form.get('displayName')).trim();
-  const rawHandle = String(form.get('handle')).trim().replace(/^@+/, '');
-  if (commit(s => { s.profile = { displayName, handle: rawHandle ? `@${rawHandle}` : '' }; })) { renderSettings(); toast('Perfil guardado. Tu @usuario se usará al compartir.'); }
+document.addEventListener('submit', event => { event.preventDefault(); document.activeElement?.blur(); });
+// iOS leaves fixed bars floating over the page while the keypad is open, so they step aside.
+document.addEventListener('focusin', event => {
+  const field = event.target;
+  if (!field.matches?.('input:not([type="checkbox"], [type="file"]), textarea') || field.closest('dialog')) return;
+  if (matchMedia('(pointer: coarse)').matches) document.body.dataset.typing = '';
+  if (field.dataset.field) requestAnimationFrame(() => { if (document.activeElement === field) field.select(); });
 });
-$('#dialog-close').addEventListener('click', () => $('#app-dialog').close());
+document.addEventListener('focusout', event => {
+  const field = event.target;
+  delete document.body.dataset.typing;
+  if (!field.dataset?.field || field.getAttribute('aria-invalid') !== 'true' || !isCurrentActive()) return;
+  const set = entryOf(state.activeSession, currentDay().exercises[cardIndex(field)])?.sets[Number(field.closest('.set-row').dataset.setIndex)];
+  if (set?.done) { field.value = set[field.dataset.field]; field.setAttribute('aria-invalid', 'false'); }
+});
+window.addEventListener('resize', () => drawChart());
+window.addEventListener('scroll', () => document.body.toggleAttribute('data-scrolled', window.scrollY > 6), { passive: true });
+
+for (const [dialog, close] of [[sheet, closeDialog], [shareSheet, info => motion.sheetOut(shareSheet, info)]]) {
+  motion.grab(dialog, close);
+  dialog.addEventListener('cancel', event => { if (event.target === dialog) { event.preventDefault(); close(); } });
+  dialog.addEventListener('click', event => {
+    if (event.target !== dialog || dialog === sheet && $('input:not([type="checkbox"]), textarea', dialog)) return; // A form is not lost with a stray tap.
+    const box = dialog.getBoundingClientRect();
+    if (event.clientY < box.top || event.clientY > box.bottom || event.clientX < box.left || event.clientX > box.right) close();
+  });
+}
+$('#dialog-close').addEventListener('click', () => closeDialog());
+$('#share-close').addEventListener('click', () => motion.sheetOut(shareSheet));
 $('#dialog-footer').addEventListener('click', event => { if (event.target.closest('#dialog-confirm')) dialogAction?.(); });
-$('#app-dialog').addEventListener('keydown', event => { if (event.key === 'Enter' && event.target.matches('input') && dialogAction) { event.preventDefault(); dialogAction(); } });
-$('#share-close').addEventListener('click', () => $('#share-dialog').close());
-$('#theme-toggle').addEventListener('click', () => { setTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'); });
-$('#timer-skip').innerHTML = icon('close');
-$('#dialog-close').innerHTML = icon('close'); $('#share-close').innerHTML = icon('close');
-$('#timer-skip').addEventListener('click', stopRest);
-$('#timer-add').addEventListener('click', () => { if (!state.activeSession?.restEndsAt) return; restTotal += 30; commit(s => { s.activeSession.restEndsAt = new Date(new Date(s.activeSession.restEndsAt).getTime() + 30000).toISOString(); }); tick(); });
+sheet.addEventListener('keydown', event => { if (event.key === 'Enter' && event.target.matches('input:not([type="checkbox"])') && dialogAction) { event.preventDefault(); dialogAction(); } });
+$('#theme-toggle').addEventListener('click', () => setTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'));
+$('#timer-skip').addEventListener('click', () => { stopRest(); restOver = true; syncDock(); });
+$('#timer-add').addEventListener('click', () => {
+  if (!state.activeSession?.restEndsAt) return;
+  restTotal += 30;
+  if (commit(s => { s.activeSession.restEndsAt = new Date(new Date(s.activeSession.restEndsAt).getTime() + 30000).toISOString(); })) alarm.arm(state.activeSession.restEndsAt, state.activeSession.restName);
+  tick();
+});
+
+// On the iPhone the share sheet also saves to Photos, so one button does both.
 const appleMobile = isAppleMobile();
-$('#share-download').textContent = appleMobile ? 'Guardar imagen' : 'Descargar PNG';
-$('#share-save-hint').hidden = !appleMobile;
-$('#share-save-hint').textContent = 'En el menú, elige «Guardar imagen» para añadirla a Fotos.';
+$('#share-native').innerHTML = `${icon('share')} ${appleMobile ? 'Compartir o guardar' : 'Compartir'}`;
+$('#share-download').hidden = appleMobile;
 for (const [id, action] of [['share-download', saveCanvas], ['share-copy', copyCanvas], ['share-native', shareCanvas], ['share-file-download', downloadCanvas]]) {
   $(`#${id}`).addEventListener('click', async event => {
-    const button = event.currentTarget;
+    const button = event.currentTarget, status = $('#share-status');
     button.disabled = true;
     try {
-      // The PNG is prepared before buttons enable; call the browser API in this gesture.
-      const pending = action($('#share-canvas'), `repite-${localDate(new Date(sharedSession.finishedAt))}.png`);
-      const result = await pending;
-      $('#share-status').textContent = id === 'share-copy' ? 'PNG copiado. Puedes pegarlo sobre una foto.'
-        : result === 'downloaded' || id === 'share-file-download' ? appleMobile ? 'PNG descargado. Ábrelo y elige Compartir → Guardar imagen para añadirlo a Fotos.' : 'PNG descargado con el fondo que has elegido.'
-        : id === 'share-download' ? 'Si has elegido «Guardar imagen», la encontrarás en Fotos.' : 'Acción de compartir completada.';
+      // The image is ready before the buttons are enabled, so the browser API still runs inside this tap.
+      const result = await action($('#share-canvas'), `repite-${localDate(new Date(share.session.finishedAt))}.png`);
+      status.textContent = id === 'share-copy' ? 'Imagen copiada. Pégala donde quieras.'
+        : result === 'downloaded' || id === 'share-file-download' ? appleMobile ? 'Imagen descargada. Ábrela y pulsa Compartir → Guardar imagen para llevarla a Fotos.' : 'Imagen guardada en tus descargas.'
+        : 'Listo.';
       const handle = $('#share-handle').value.trim().replace(/^@+/, '');
       commit(s => { s.profile.handle = handle ? `@${handle}` : ''; });
     } catch (error) {
       if (error.name !== 'AbortError') $('#share-file-download').hidden = false;
-      $('#share-status').textContent = error.name === 'AbortError' ? 'Puedes guardar o compartir la imagen cuando quieras.' : error.message || 'No se pudo guardar. Prueba Descargar PNG.';
+      status.textContent = error.name === 'AbortError' ? '' : error.message || 'No se pudo guardar. Prueba con Descargar.';
     }
     finally { button.disabled = false; }
   });
 }
-$$('[data-icon]').forEach(el => { el.innerHTML = icon(el.dataset.icon); });
-let storedTheme = 'dark';
-try { storedTheme = localStorage.getItem('repite-theme') || 'dark'; } catch {}
-setTheme(storedTheme === 'light' ? 'light' : 'dark', false);
-state.selectedDay = Math.max(0, Math.min(state.selectedDay, state.routine.days.length - 1));
-if (state.activeSession?.restEndsAt) restTotal = Math.max(90, Math.ceil((new Date(state.activeSession.restEndsAt) - Date.now()) / 1000));
-navigate('train', false); tick(); setInterval(tick, 1000);
+
+// ---- The guide walks over the real screens ----
+
+let tourSnapshot = null;
+function focusHeading() {
+  const heading = $(`#${route}-page h1`);
+  heading?.setAttribute('tabindex', '-1');
+  heading?.focus({ preventScroll: true });
+}
+function captureTourView(mode) {
+  tourSnapshot = { route, selectedDay: state.selectedDay, openExercise, selectedExercise, reviewState, chartMetric, chartRange, weekShift, scrollY: window.scrollY, mode };
+}
+function restoreTourView() {
+  if (!tourSnapshot) return null;
+  const saved = tourSnapshot;
+  tourSnapshot = null;
+  ({ openExercise, selectedExercise, chartMetric, chartRange, weekShift } = saved);
+  navigate(saved.route, false);
+  if (saved.reviewState) { reviewState = saved.reviewState; renderPage(); syncDock(); }
+  if (saved.route === 'train' && state.selectedDay !== saved.selectedDay) { state.selectedDay = saved.selectedDay; openExercise = saved.openExercise; renderPage(); syncDock(); }
+  window.scrollTo({ top: saved.scrollY, behavior: 'instant' });
+  const heading = $(`#${saved.route}-page h1`);
+  heading?.setAttribute('tabindex', '-1');
+  return saved.route === 'settings' && $(`[data-action="open-guide"][data-guide-mode="${saved.mode}"]`) || heading;
+}
 function navigateFromGuide(destination) {
   tourSnapshot = null;
   selectedExercise = null;
   navigate(destination);
-  const heading = $(`#${destination}-page h1`);
-  heading?.setAttribute('tabindex', '-1');
-  heading?.focus({ preventScroll: true });
-}
-let tourSnapshot = null;
-function captureTourView(mode) {
-  tourSnapshot = {
-    route, selectedExercise, reviewState, chartMetric, chartRange, scrollY: window.scrollY,
-    profile: route === 'settings' ? Object.fromEntries(new FormData($('#profile-form'))) : null,
-    mode: mode || document.activeElement?.dataset.guideMode
-  };
-}
-function restoreTourProfile() {
-  if (!tourSnapshot?.profile) return;
-  for (const [name, value] of Object.entries(tourSnapshot.profile)) {
-    const field = $(`#profile-form [name="${name}"]`);
-    if (field) field.value = value;
-  }
-}
-function restoreTourView() {
-  if (!tourSnapshot) return;
-  const saved = tourSnapshot;
-  selectedExercise = saved.selectedExercise; reviewState = saved.reviewState;
-  chartMetric = saved.chartMetric; chartRange = saved.chartRange;
-  navigate(saved.route, false);
-  restoreTourProfile();
-  window.scrollTo({ top: saved.scrollY, behavior: 'instant' });
-  tourSnapshot = null;
-  const opener = saved.route === 'settings' && $(`[data-action="open-guide"][data-guide-mode="${saved.mode}"]`);
-  const target = opener || $(`#${saved.route}-page h1`);
-  if (target?.tagName === 'H1') target.setAttribute('tabindex', '-1');
-  return target;
+  focusHeading();
 }
 function showTourStep(key) {
-  const destination = ({ routine: 'routine', start: 'train', sets: 'train', progress: 'progress', history: 'history', profile: 'settings', backup: 'settings' })[key];
-  selectedExercise = null; reviewState = null;
-  navigate(destination);
-  if (destination === 'settings') restoreTourProfile();
-  const page = $(`#${destination}-page`);
-  for (const animation of page.getAnimations()) animation.cancel();
-  const find = selector => $(selector, page);
-  const step = (selector, title, description) => ({ target: find(selector) || find('h1'), title, description });
+  const destination = { routine: 'routine', start: 'train', sets: 'train', progress: 'progress', history: 'history', profile: 'settings', backup: 'settings' }[key];
+  selectedExercise = reviewState = null;
+  if (route !== destination) navigate(destination); else renderPage();
+  motion.cancelAll();
+  const page = $(`#${destination}-page`), find = selector => $(selector, page);
+  // Someone new still has the plan the app came with: the last step offers to choose another.
+  const step = (selector, title, description) => ({ target: find(selector) || find('h1'), title, description, offerPlan: !state.sessions.length && !state.activeSession });
+  const trains = state.routine.days.some(day => !isRestDay(day));
   switch (key) {
-    case 'routine': return step('[data-action="routine-templates"]', 'Prepara tu rutina.', 'Aquí eliges una plantilla. También puedes crear o importar tu plan y editar días, ejercicios y descansos.' + (state.activeSession ? ' Podrás cambiarlo al terminar tu sesión en curso.' : ''));
+    case 'routine': return step('[data-action="routine-templates"]', 'Este es tu plan.', `Aquí eliges otro o empiezas uno vacío. Debajo están tus días: toca uno para cambiar sus ejercicios.${state.activeSession ? ' Podrás cambiarlo cuando termines tu entrenamiento.' : ''}`);
     case 'start': {
-      const action = find('.head-actions .btn');
-      const type = action?.dataset.action;
-      if (!type && state.routine.days.some(day => day.exercises.some(exercise => exercise.sets))) return step('.day-tabs', 'Elige el día que entrenas.', 'Este día de tu plan no tiene series. Elige otro con ejercicios en esta fila para poder empezar. El recorrido conserva el día que tenías seleccionado.');
-      return { target: action || find('.day-tabs'), title: type === 'finish-session' ? 'Tu sesión sigue aquí.' : 'Empieza por tu sesión.', description: type === 'finish-session' ? 'Sigue registrando tus series. Al acabar, pulsa Terminar sesión, revisa el resumen y elige Guardar entrenamiento.' : type === 'resume-session' ? 'Tienes un entrenamiento en curso. Este botón te devuelve a él; el recorrido no inicia ni termina sesiones.' : type === 'start-session' ? 'Elige el día en la fila de arriba y pulsa Empezar entrenamiento para activar las casillas de tus series.' : 'Este día aún no tiene ejercicios registrables. Añádelos desde Rutina para poder empezar.' };
+      const action = $('#dock .dock-action'), name = !$('#dock').hidden && action?.dataset.action;
+      if (name === 'start-session') return { target: action, title: 'El botón dorado te guía.', description: 'Siempre está aquí y siempre dice qué toca: empezar, marcar la serie, descansar o terminar.' };
+      if (state.activeSession) return { target: $('#dock'), title: 'Tu entrenamiento sigue en marcha.', description: 'Este botón siempre dice qué toca: marcar la serie, descansar o terminar. Mientras ves la guía no se marca nada.' };
+      return step('.day-tabs', 'Elige qué día entrenas.', trains ? 'La app abre sola el día que toca. Aquí puedes ver los demás, y abajo un botón dorado te dice por dónde seguir.' : 'Tu plan aún no tiene ejercicios. Añádelos en Rutina y podrás empezar.');
     }
-    case 'sets': return find('.set-row') ? step('.set-table .set-row', 'Peso, repeticiones y un toque.', 'Anota peso y repeticiones tras iniciar la sesión. El check arranca el descanso y sugiere esos datos para la siguiente serie. Con dos mancuernas, anota el peso de una.') : step('.day-tabs', 'Cada día tiene su entrenamiento.', state.routine.days.some(day => day.exercises.some(exercise => exercise.sets)) ? 'Este día no tiene series. Elige otro con ejercicios en esta fila para ver las casillas de peso, repeticiones y el check que inicia el descanso.' : 'Las casillas de peso, repeticiones y el check aparecerán cuando añadas ejercicios con series desde Rutina. El recorrido no crea entrenamientos.');
-    case 'progress': return step('.exercise-progress-item h3, .empty-state h2', 'Mira cómo avanzas.', find('.exercise-progress-item') ? 'Abre un ejercicio para ver cargas, volumen, marcas y 1RM estimado. Más repeticiones con el mismo peso también cuentan.' : 'Tras guardar tu primer entrenamiento, aquí verás la evolución de tus ejercicios: cargas, volumen, marcas y 1RM estimado.');
-    case 'history': return step('.history-card .button-row, .empty-state h2', 'Tu sesión, guardada y compartida.', find('.history-card') ? 'Aquí revisas una sesión y creas su imagen con fecha, @usuario y foto opcional. En iPhone, Guardar imagen abre el menú para guardarla en Fotos.' : 'Al terminar, revisa y guarda la sesión. Aquí podrás verla y crear su imagen con fecha, @usuario y foto opcional. En iPhone la guardas en Fotos desde el menú.');
-    case 'profile': return step('#profile-form [name="handle"]', 'Tu @usuario, siempre a mano.', 'Guarda aquí el @usuario que aparecerá en tus imágenes. En Perfil también eliges el tema claro u oscuro y puedes repetir cualquiera de las guías.');
-    case 'backup': return step('[data-action="export"][data-kind="backup"]', 'Conserva una copia.', 'Tus datos se guardan en este dispositivo, sin sincronización automática. Exporta una Copia completa para recuperarlos o llevarlos a otro móvil. También puedes intercambiar rutina o seguimiento con un entrenador.');
+    case 'sets': {
+      const index = currentDay().exercises.findIndex(exercise => exercise.sets);
+      if (index >= 0 && !currentDay().exercises.some(exercise => exercise.id === openExercise)) { openExercise = currentDay().exercises[index].id; renderTrain(); }
+      if (find('.is-open .set-row')) return step('.is-open .set-table', 'Peso, repeticiones y listo.', 'Al entrenar, aquí anotas cada serie y la marcas. El descanso empieza solo y te avisa con un sonido al acabar.');
+      return step('.day-tabs', 'Cada día tiene sus ejercicios.', trains ? 'Hoy no toca entrenar. Otros días verás aquí tus ejercicios, para anotar el peso y las repeticiones de cada serie.' : 'Cuando añadas ejercicios en Rutina, aquí anotarás el peso y las repeticiones de cada serie.');
+    }
+    case 'progress': return find('.exercise-progress-item') ? step('.exercise-progress-item', 'Mira cómo subes.', 'Toca un ejercicio para ver su gráfica. Hacer más repeticiones con el mismo peso también es subir.') : step('.empty-state h2', 'Mira cómo subes.', 'Con tu primer entrenamiento guardado, aquí verás una gráfica de cada ejercicio.');
+    case 'history': return find('.history-card') ? step('.history-card', 'Todo queda guardado.', 'Toca un entrenamiento para verlo entero, o el icono de la derecha para compartirlo en una imagen.') : step('.empty-state h2', 'Todo queda guardado.', 'Aquí estarán tus entrenamientos. Podrás verlos enteros y compartirlos en una imagen.');
+    case 'profile': return step('#profile-form', 'Hazla tuya.', 'Tu nombre y tu @usuario salen en las imágenes que compartes. Debajo están el sonido del descanso y el aspecto.');
+    case 'backup': return step('[data-action="export"][data-kind="backup"]', 'Guarda una copia.', 'Tus datos están solo en este móvil. Con una copia puedes recuperarlos o llevarlos a otro.');
   }
 }
 const onboarding = createOnboarding({
   dialog: $('#guide-dialog'), icon,
   onStart: captureTourView, onStep: showTourStep, onRestore: restoreTourView,
-  onComplete: () => { tourSnapshot = null; const heading = $(`#${route}-page h1`); heading?.setAttribute('tabindex', '-1'); heading?.focus({ preventScroll: true }); },
+  onComplete: () => { tourSnapshot = null; focusHeading(); },
   onChooseRoutine: () => { navigateFromGuide('routine'); if (!state.activeSession) chooseTemplate(); },
-  onTrain: () => navigateFromGuide('train')
+  onTrain: () => navigateFromGuide('train'),
+  // On the iPhone the installed app keeps its own data, so this has to be said before anything is written down.
+  notice: () => { const { ios, installed } = alarm.status().device; return ios && !installed ? `<p class="info-box guide-notice"><b>Primero, ponla en tu pantalla de inicio.</b> Pulsa Compartir ${icon('share')} y elige «Añadir a pantalla de inicio». Después ábrela desde ahí: tus entrenamientos se guardan en esa app, no en Safari.</p>` : ''; },
 });
+
+// ---- Start ----
+
+for (const element of $$('[data-icon]')) element.innerHTML = icon(element.dataset.icon);
+for (const id of ['dialog-close', 'share-close']) $(`#${id}`).innerHTML = icon('close');
+setTheme(document.documentElement.dataset.theme === 'light' ? 'light' : 'dark', false);
+motion.keyboard();
+state.selectedDay = dayForNow();
+if (state.activeSession?.restEndsAt) {
+  restTotal = Math.max(restTotal, Math.ceil((new Date(state.activeSession.restEndsAt) - Date.now()) / 1000));
+  alarm.arm(state.activeSession.restEndsAt, state.activeSession.restName);
+}
+navigate('train', false);
+tick();
 if (shouldShowOnboarding(state)) onboarding.open();
-document.addEventListener('visibilitychange', tick);
-if (warnings.length) setTimeout(() => toast(warnings.join(' ')), 500);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') tick(); });
+if (warnings.length) setTimeout(() => toast(warnings.join(' '), 'error'), 500);
 if ('serviceWorker' in navigator) window.addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch(() => {}));

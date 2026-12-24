@@ -84,7 +84,7 @@ export function positionTour({ viewport, target, cardHeight = 280, cardWidth = 3
 }
 
 /** A presentation-only tour. The host owns navigation and all training state. */
-export function createOnboarding({ dialog, icon = () => '', onStart, onStep, onRestore, onComplete, onChooseRoutine, onTrain }) {
+export function createOnboarding({ dialog, icon = () => '', onStart, onStep, onRestore, onComplete, onChooseRoutine, onTrain, notice }) {
   const document = dialog.ownerDocument;
   const window = document.defaultView || globalThis;
   const motion = createMotion(dialog);
@@ -110,8 +110,9 @@ export function createOnboarding({ dialog, icon = () => '', onStart, onStep, onR
     const rectangle = element.getBoundingClientRect?.();
     return !rectangle || (rectangle.width > 0 && rectangle.height > 0);
   }
-  function header(title, description) {
-    return `<div class="dialog-header guide-header"><div><h2 id="guide-title" tabindex="-1">${escapeHTML(title)}</h2><p id="guide-description" class="caption">${escapeHTML(description)}</p></div><button type="button" class="icon-btn" data-guide-action="close" aria-label="Cerrar guía">${glyph('close')}</button></div>`;
+  /** `title` is HTML. The steps already have «Omitir guía», so only the first sheet carries a cross. */
+  function header(title, description, cross = false) {
+    return `<div class="dialog-header guide-header"><div><h2 id="guide-title" tabindex="-1">${title}</h2><p id="guide-description" class="caption">${escapeHTML(description)}</p></div>${cross ? `<button type="button" class="icon-btn" data-guide-action="close" aria-label="Cerrar guía">${glyph('close')}</button>` : ''}</div>`;
   }
   function cancelFrame() {
     if (pendingFrame === null) return;
@@ -125,6 +126,10 @@ export function createOnboarding({ dialog, icon = () => '', onStart, onStep, onR
       width: visual?.width || window.innerWidth || document.documentElement?.clientWidth || 390,
       height: visual?.height || window.innerHeight || document.documentElement?.clientHeight || 844,
     };
+  }
+  function placeOf(element) {
+    const box = element && !element.hidden && element.getBoundingClientRect?.();
+    return box?.width ? { left: box.left, top: box.top, width: box.width, height: box.height } : null;
   }
   function applyRectangle(element, rectangle) {
     if (!element) return;
@@ -153,7 +158,7 @@ export function createOnboarding({ dialog, icon = () => '', onStart, onStep, onR
     pendingFrame = window.requestAnimationFrame(() => { pendingFrame = null; position(); });
   }
   function alignTarget() {
-    if (!active || phase !== 'tour' || !visible(target)) return;
+    if (!active || phase !== 'tour' || !visible(target) || target.closest?.('#dock')) return; // The dock floats: scrolling would only move the page behind it.
     const bounds = viewport();
     const mobile = bounds.width < 700;
     const previousMargin = target.style.scrollMarginTop;
@@ -227,10 +232,10 @@ export function createOnboarding({ dialog, icon = () => '', onStart, onStep, onR
     mode = null;
     index = 0;
     target = null;
-    dialog.innerHTML = header('¿Cómo quieres empezar?', 'Te llevamos por la app y señalamos sus controles. Toca un control para salir y usarlo. Repite las guías en Perfil.') + `
-      <div class="guide-body guide-choices">
-        <button type="button" class="guide-choice" data-guide-action="choose" data-guide-mode="simple"><span class="guide-choice-icon">${glyph('clock')}</span><span class="guide-choice-copy"><strong class="guide-choice-title">Tutorial rápido</strong><span class="guide-choice-meta">4 pasos · alrededor de 1 minuto</span><span>Rutina, series, progreso y cómo guardar y compartir.</span></span>${glyph('arrow')}</button>
-        <button type="button" class="guide-choice" data-guide-action="choose" data-guide-mode="detailed"><span class="guide-choice-icon">${glyph('list')}</span><span class="guide-choice-copy"><strong class="guide-choice-title">Guía detallada</strong><span class="guide-choice-meta">7 pasos · alrededor de 2 minutos</span><span>Todos los apartados, tus ajustes y las copias de seguridad.</span></span>${glyph('arrow')}</button>
+    dialog.innerHTML = header('¿Cómo quieres <em>empezar?</em>', 'Te enseñamos la app sobre la propia app. Puedes repetirlo cuando quieras en Perfil.', true) + `
+      ${notice?.() || ''}<div class="guide-body guide-choices">
+        <button type="button" class="guide-choice" data-guide-action="choose" data-guide-mode="simple"><span class="guide-choice-icon">${glyph('clock')}</span><span class="guide-choice-copy"><strong class="guide-choice-title">Tutorial rápido</strong><span class="guide-choice-meta">4 pasos · 1 minuto</span><span>Lo justo para empezar hoy.</span></span>${glyph('arrow')}</button>
+        <button type="button" class="guide-choice" data-guide-action="choose" data-guide-mode="detailed"><span class="guide-choice-icon">${glyph('list')}</span><span class="guide-choice-copy"><strong class="guide-choice-title">Guía detallada</strong><span class="guide-choice-meta">7 pasos · 2 minutos</span><span>Todo lo que puedes hacer, con tus ajustes y tus copias.</span></span>${glyph('arrow')}</button>
       </div><div class="dialog-footer guide-footer"><button type="button" class="btn secondary" data-guide-action="skip">Entrar sin guía</button></div>`;
     switchDialog(false);
     if (animate) motion.content(find('.guide-body'));
@@ -239,6 +244,7 @@ export function createOnboarding({ dialog, icon = () => '', onStart, onStep, onR
   function renderStep(animate = true) {
     cancelFrame();
     resizeObserver?.disconnect();
+    const before = animate && phase === 'tour' ? { light: placeOf(find('.tour-spotlight')), card: placeOf(find('.tour-card')) } : {};
     const route = ROUTES[mode];
     const key = route[index];
     const last = index === route.length - 1;
@@ -249,15 +255,18 @@ export function createOnboarding({ dialog, icon = () => '', onStart, onStep, onR
     target = step.target || null;
     alignTarget();
     const progress = `<div class="guide-progress"><p class="caption">${mode === 'simple' ? 'Tutorial rápido' : 'Guía detallada'} · Paso ${index + 1} de ${route.length}${step.name ? ` <span class="guide-step-name">· ${escapeHTML(step.name)}</span>` : ''}</p><div class="guide-dots" aria-hidden="true">${route.map((_, dot) => `<span class="${dot === index ? 'active' : dot < index ? 'visited' : ''}"></span>`).join('')}</div></div>`;
-    dialog.innerHTML = `<div class="tour-shade" data-side="top" aria-hidden="true"></div><div class="tour-shade" data-side="bottom" aria-hidden="true"></div><div class="tour-shade" data-side="left" aria-hidden="true"></div><div class="tour-shade" data-side="right" aria-hidden="true"></div><div class="tour-spotlight" aria-hidden="true"></div><section class="tour-card" aria-labelledby="guide-title" aria-describedby="guide-description">${progress}${header(step.title || 'Conoce este apartado', step.description || 'Aquí encontrarás los controles de esta sección. Puedes seguir con la guía o explorar la app.')}
-      <div class="dialog-footer guide-footer"><button type="button" class="btn secondary" data-guide-action="back">${glyph('back')} Atrás</button><button type="button" class="btn primary" data-guide-action="${last ? 'complete' : 'next'}">${last ? 'Entendido' : `Siguiente ${glyph('arrow')}`}</button>${last && onTrain ? '<button type="button" class="btn secondary" data-guide-action="train">Ir a entrenar</button>' : ''}<button type="button" class="btn subtle guide-skip" data-guide-action="skip">Omitir guía</button></div></section>`;
+    dialog.innerHTML = `<div class="tour-shade" data-side="top" aria-hidden="true"></div><div class="tour-shade" data-side="bottom" aria-hidden="true"></div><div class="tour-shade" data-side="left" aria-hidden="true"></div><div class="tour-shade" data-side="right" aria-hidden="true"></div><div class="tour-spotlight" aria-hidden="true"></div><section class="tour-card" aria-labelledby="guide-title" aria-describedby="guide-description">${progress}${header(escapeHTML(step.title || 'Conoce este apartado'), step.description || 'Aquí encontrarás los controles de esta sección. Puedes seguir con la guía o explorar la app.')}
+      <div class="dialog-footer guide-footer"><button type="button" class="btn secondary" data-guide-action="back">${glyph('back')} Atrás</button><button type="button" class="btn primary" data-guide-action="${last ? 'complete' : 'next'}">${last ? 'Entendido' : `Siguiente ${glyph('arrow')}`}</button>${!last ? '<button type="button" class="btn subtle guide-skip" data-guide-action="skip">Omitir guía</button>'
+        : step.offerPlan && onChooseRoutine ? '<button type="button" class="btn subtle guide-skip" data-guide-action="routine">Elegir otro plan</button>'
+        : onTrain ? '<button type="button" class="btn subtle guide-skip" data-guide-action="train">Ir a entrenar</button>' : ''}</div></section>`;
     if (!dialog.open || !dialog.classList.contains('guide-tour')) switchDialog(true);
     position();
     focusTitle();
     resizeObserver?.observe(find('.tour-card'));
     if (visible(target)) resizeObserver?.observe(target);
     schedulePosition();
-    if (animate) motion.content(find('.tour-card'));
+    motion.morph(find('.tour-spotlight'), before.light);
+    motion.morph(find('.tour-card'), before.card, true);
   }
   function beginTour(nextMode) {
     if (!Object.hasOwn(ROUTES, nextMode)) return;

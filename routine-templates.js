@@ -113,31 +113,33 @@ function option(id, days, name, planDays) {
   };
 }
 
+const PUSH = 'Pecho, hombros y tríceps', PULL = 'Espalda y bíceps', LEGS = 'Cuádriceps, glúteos y gemelos';
+
 export const ROUTINE_TEMPLATES = [
   {
     id: 'full-body',
-    name: 'Full body',
-    description: 'Sesiones de cuerpo completo. Elige dos o tres días y edita los ejercicios de cada sesión.',
+    name: 'Cuerpo entero',
+    description: 'Todo el cuerpo en cada entrenamiento.',
     options: [
-      option('full-body', 2, 'Full body', [['Full body A', fullBodyA], ['Full body B', fullBodyB]]),
-      option('full-body', 3, 'Full body', [['Full body A', fullBodyA], ['Full body B', fullBodyB], ['Full body C', fullBodyC]]),
+      option('full-body', 2, 'Cuerpo entero', [['Cuerpo entero A', fullBodyA], ['Cuerpo entero B', fullBodyB]]),
+      option('full-body', 3, 'Cuerpo entero', [['Cuerpo entero A', fullBodyA], ['Cuerpo entero B', fullBodyB], ['Cuerpo entero C', fullBodyC]]),
     ],
   },
   {
     id: 'upper-lower',
-    name: 'Torso / pierna',
-    description: 'Cuatro sesiones alternando torso y pierna. Los ejercicios y sus objetivos se pueden cambiar.',
+    name: 'Torso y pierna',
+    description: 'Un día la parte de arriba, otro la de abajo.',
     options: [
-      option('upper-lower', 4, 'Torso / pierna', [['Torso A', upperA], ['Pierna A', lowerA], ['Torso B', upperB], ['Pierna B', lowerB]]),
+      option('upper-lower', 4, 'Torso y pierna', [['Torso A · Pecho y espalda', upperA], [`Pierna A · ${LEGS}`, lowerA], ['Torso B · Pecho y espalda', upperB], [`Pierna B · ${LEGS}`, lowerB]]),
     ],
   },
   {
     id: 'push-pull-legs',
-    name: 'Push / pull / legs',
-    description: 'Empuje, tirón y pierna en tres o seis sesiones. Una base editable para organizar tu plan.',
+    name: 'Empuje, tirón y pierna',
+    description: 'Un día empujas, otro tiras y otro trabajas la pierna.',
     options: [
-      option('push-pull-legs', 3, 'Push / pull / legs', [['Push · Empuje', pushA], ['Pull · Tirón', pullA], ['Legs · Pierna', lowerA]]),
-      option('push-pull-legs', 6, 'Push / pull / legs', [['Push A · Empuje', pushA], ['Pull A · Tirón', pullA], ['Legs A · Pierna', lowerA], ['Push B · Empuje', pushB], ['Pull B · Tirón', pullB], ['Legs B · Pierna', lowerB]]),
+      option('push-pull-legs', 3, 'Empuje, tirón y pierna', [[`Empuje · ${PUSH}`, pushA], [`Tirón · ${PULL}`, pullA], [`Pierna · ${LEGS}`, lowerA]]),
+      option('push-pull-legs', 6, 'Empuje, tirón y pierna', [[`Empuje A · ${PUSH}`, pushA], [`Tirón A · ${PULL}`, pullA], [`Pierna A · ${LEGS}`, lowerA], [`Empuje B · ${PUSH}`, pushB], [`Tirón B · ${PULL}`, pullB], [`Pierna B · ${LEGS}`, lowerB]]),
     ],
   },
 ];

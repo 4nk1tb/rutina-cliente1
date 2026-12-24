@@ -3,19 +3,26 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
-  <meta name="theme-color" content="#171916">
+  <meta name="theme-color" content="#0b0d0b">
   <meta name="description" content="Tu rutina, tus entrenamientos y tu progreso. Registra cada serie y comparte lo que has conseguido.">
+  <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Repite">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <link rel="apple-touch-icon" href="repite-icon-180.png">
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
   <link rel="manifest" href="manifest.webmanifest">
+  <link rel="preload" href="fonts/plus-jakarta-sans-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="fonts/playfair-display-latin-italic.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="app.css">
   <link rel="stylesheet" href="motion.css">
   <link rel="stylesheet" href="onboarding.css">
   <title>Repite · Tu entrenamiento, a tu ritmo</title>
+  <script>try { if (localStorage.getItem('repite-theme') === 'light') document.documentElement.dataset.theme = 'light'; } catch {}</script>
 </head>
 <body>
+  <div class="backdrop" aria-hidden="true"><i class="glow glow-gold"></i><i class="glow glow-green"></i><i class="glow glow-rest"></i><i class="glow glow-flare"></i></div>
+  <div class="status-veil" aria-hidden="true"></div><div class="floor-veil" aria-hidden="true"></div>
   <a class="skip-link" href="#app">Ir al contenido</a>
   <header class="app-header">
     <div class="header-inner">
@@ -36,12 +43,16 @@
     <section id="routine-page" class="page" aria-label="Editor de rutina" hidden></section>
     <section id="settings-page" class="page" aria-label="Perfil y ajustes" hidden></section>
   </main>
-  <aside id="rest-timer" class="timer-dock" hidden aria-label="Temporizador de descanso">
-    <div class="timer-ring" aria-hidden="true"><svg viewBox="0 0 48 48"><circle cx="24" cy="24" r="20"/><circle id="timer-ring-progress" cx="24" cy="24" r="20"/></svg></div>
-    <div class="timer-text"><span id="timer-label">Descanso</span><strong id="timer-value" role="timer" aria-live="off">01:30</strong></div>
-    <button class="btn subtle" id="timer-add" aria-label="Añadir 30 segundos">+30 s</button><button class="icon-btn" id="timer-skip" aria-label="Terminar descanso"></button>
-  </aside>
+  <section id="dock" class="dock" aria-label="Siguiente paso" hidden>
+    <div class="dock-glass" aria-hidden="true"><span class="dock-fill"></span></div>
+    <div id="dock-next" class="dock-view"></div>
+    <div id="rest-timer" class="dock-view dock-rest" hidden>
+      <div class="rest-copy" data-action="resume-session"><span id="timer-label" class="dock-label">Descansa</span><strong id="timer-value" class="rest-clock" role="timer" aria-live="off">1:30</strong><span id="timer-next" class="dock-hint"></span></div>
+      <div class="rest-actions"><button class="btn glassy" id="timer-add" aria-label="Añadir 30 segundos de descanso">+30 s</button><button class="btn glassy" id="timer-skip">Saltar</button></div>
+    </div>
+  </section>
   <nav class="bottom-nav" aria-label="Navegación móvil">
+    <span class="nav-pill" aria-hidden="true"></span>
     <button data-route="train" class="active"><span data-icon="dumbbell"></span><span>Entrenar</span></button>
     <button data-route="progress"><span data-icon="chart"></span><span>Progreso</span></button>
     <button data-route="history"><span data-icon="calendar"></span><span>Historial</span></button>
@@ -49,29 +60,26 @@
     <button data-route="settings"><span data-icon="user"></span><span>Perfil</span></button>
   </nav>
   <dialog id="app-dialog" class="app-dialog" aria-labelledby="dialog-title">
-    <div class="dialog-header"><div><p class="eyebrow" id="dialog-label"></p><h2 id="dialog-title"></h2></div><button id="dialog-close" class="icon-btn" aria-label="Cerrar"></button></div>
+    <div class="sheet-grabber" aria-hidden="true"></div>
+    <div class="dialog-header"><div><p class="eyebrow" id="dialog-label"></p><h2 id="dialog-title" tabindex="-1"></h2></div><button id="dialog-close" class="icon-btn" aria-label="Cerrar"></button></div>
     <div id="dialog-body"></div><div id="dialog-footer" class="dialog-footer"></div>
   </dialog>
   <dialog id="share-dialog" class="share-dialog" aria-labelledby="share-title">
-    <div class="dialog-header"><div><p class="eyebrow">Llévatelo contigo</p><h2 id="share-title">Tu entrenamiento, para compartir.</h2></div><button id="share-close" class="icon-btn" aria-label="Cerrar editor de imagen"></button></div>
+    <div class="sheet-grabber" aria-hidden="true"></div>
+    <div class="dialog-header"><div><h2 id="share-title">Para <em>compartir.</em></h2></div><button id="share-close" class="icon-btn" aria-label="Cerrar"></button></div>
     <div class="share-layout">
-      <div class="share-preview"><canvas id="share-canvas" aria-label="Vista previa de la imagen de entrenamiento"></canvas></div>
-      <div class="share-controls">
-        <label class="field">Contenido<select id="share-type"><option value="session">Resumen del entrenamiento</option><option value="record">Carga destacada</option><option value="week">Constancia semanal</option></select></label>
-        <label class="field">Fondo<select id="share-style"><option value="transparent">Sin fondo · PNG transparente</option><option value="card">Tarjeta redondeada</option><option value="photo">Mi foto</option></select></label>
-        <label class="field">Formato<select id="share-format"><option value="sticker">Sticker</option><option value="story">Historia · 9:16</option><option value="square">Cuadrado · 1:1</option></select></label>
-        <label class="field">Color del texto<select id="share-theme"><option value="dark">Claro · para fotos oscuras</option><option value="light">Oscuro · para fotos claras</option></select></label>
-        <label class="field">Tu @usuario<input id="share-handle" type="text" maxlength="60" placeholder="@tuusuario" autocapitalize="none" spellcheck="false"></label>
-        <label class="btn secondary photo-picker"><span data-icon="image"></span>Elegir foto (opcional)<input type="file" id="share-photo" accept="image/*" hidden></label>
-        <p class="caption" id="share-photo-status">La foto se procesa en tu dispositivo.</p>
-        <div class="share-actions"><button class="btn primary" id="share-download">Guardar imagen</button><button class="btn secondary" id="share-native">Compartir imagen</button><button class="btn subtle" id="share-copy">Copiar PNG</button><button class="btn secondary" id="share-file-download" hidden>Descargar PNG</button></div>
-        <p class="caption" id="share-save-hint" hidden></p>
-        <p class="caption" id="share-status" role="status">Puedes colocar el PNG sobre una foto en tus historias.</p>
-      </div>
+      <div class="share-preview"><canvas id="share-canvas" role="img" aria-label="Así queda tu imagen"></canvas></div>
+      <div class="share-controls" id="share-controls"></div>
+    </div>
+    <input type="file" id="share-photo" accept="image/*" aria-label="Elegir una foto de fondo" hidden>
+    <div class="dialog-footer share-actions">
+      <p class="caption" id="share-status" role="status"></p>
+      <button class="btn primary" id="share-native"></button><button class="btn secondary" id="share-download">Guardar imagen</button><button class="btn secondary" id="share-file-download" hidden>Descargar</button><button class="btn subtle" id="share-copy">Copiar imagen</button>
     </div>
   </dialog>
   <dialog id="guide-dialog" class="app-dialog guide-dialog" aria-labelledby="guide-title" aria-describedby="guide-description"></dialog>
   <input type="file" id="import-file" accept=".json,application/json" hidden>
+  <div id="live" class="sr-only" role="status" aria-live="polite"></div>
   <div id="toast" class="toast" role="status" aria-live="polite" aria-atomic="true"></div>
   <script type="module" src="app.js"></script>
 </body>

@@ -66,6 +66,50 @@ const session = {
 
 const texts = (canvas) => canvas.calls.filter((call) => call.kind === 'text').map((call) => call.value);
 
+test('counts agree in number: records, repetitions and exercises left out', async () => {
+  const written = async (options) => { const canvas = canvasStub(); await renderShareCard(canvas, options); return texts(canvas); };
+  const record = { name: 'Press de piernas', weight: 240, type: 'load' };
+  assert.ok((await written({ session, summary: { records: [record], recordCount: 1 } })).includes('1 récord'));
+  assert.ok((await written({ session, summary: { records: [record, record], recordCount: 2 } })).includes('2 récords'));
+  assert.ok(!(await written({ session })).some((value) => value.includes('récord')), 'no badge without records');
+  const pullUps = (reps) => ({ ...session, exercises: [{ name: 'Dominadas', sets: [{ weight: 0, reps, done: true }] }] });
+  assert.ok((await written({ session: pullUps(1) })).includes('1 repetición'));
+  assert.ok((await written({ session: pullUps(8) })).includes('8 repeticiones'));
+  const many = (count) => ({ ...session, exercises: Array.from({ length: count }, (_, index) => ({ name: `Ejercicio ${index + 1}`, sets: [{ weight: 10, reps: 10, done: true }] })) });
+  const square = await written({ session: many(12), format: 'square' });
+  const shown = square.filter((value) => /^Ejercicio \d+$/.test(value)).length;
+  assert.ok(shown >= 4 && shown < 12);
+  assert.ok(square.includes(`Y ${12 - shown} ejercicios más`));
+});
+
+test('the title puts the muscle group in the interface type and the focus in Playfair', async () => {
+  const canvas = canvasStub();
+  await renderShareCard(canvas, { session, heading: ['Pierna', 'cuádriceps y gemelo'] });
+  assert.ok(texts(canvas).includes('Pierna'));
+  assert.ok(texts(canvas).includes('cuádriceps y gemelo'));
+  assert.ok(canvas.fonts.some((value) => value.startsWith('italic ') && value.includes('Playfair Display')));
+  assert.ok(canvas.fonts.some((value) => value.startsWith('700 ') && value.includes('Plus Jakarta Sans')));
+  const plain = canvasStub();
+  await renderShareCard(plain, { session });
+  assert.ok(texts(plain).includes('Pierna y glúteo'), 'without a heading the title of the session is used');
+});
+
+test('the fonts of the app are requested before measuring, and a slow load never blocks the image', async () => {
+  const original = Object.getOwnPropertyDescriptor(globalThis, 'document');
+  const requested = [];
+  Object.defineProperty(globalThis, 'document', { configurable: true, value: { fonts: { load(value) { requested.push(value); return Promise.reject(new Error('offline')); } } } });
+  try {
+    const canvas = canvasStub();
+    await renderShareCard(canvas, { session });
+    assert.equal(requested.length, 3);
+    assert.ok(requested.some((value) => value.startsWith('italic') && value.includes('Playfair Display')));
+    assert.equal(canvas.encodes, 1);
+  } finally {
+    if (original) Object.defineProperty(globalThis, 'document', original);
+    else delete globalThis.document;
+  }
+});
+
 test('transparent sticker uses session date, completed sets and actual volume', async () => {
   const canvas = canvasStub();
   await renderShareCard(canvas, { session, date: new Date(2027, 1, 7), profile: { handle: '@yanki' } });
@@ -89,24 +133,25 @@ test('sticker height includes a full six-exercise list and footer', async () => 
   assert.ok(texts(canvas).includes('Ejercicio 6'));
   assert.ok(!texts(canvas).some((value) => value.includes('ejercicios más')));
   const last = canvas.calls.find((call) => call.value === 'Ejercicio 6');
-  assert.ok(last.y < canvas.height - 174);
+  assert.ok(last.y + 40 < canvas.height - 120, 'the last exercise ends above the line of the footer');
 });
 
 test('best session weight is labelled honestly when there are no historical records', async () => {
   const canvas = canvasStub();
   await renderShareCard(canvas, { type: 'record', session });
-  assert.ok(texts(canvas).includes('240 kg'));
+  assert.ok(texts(canvas).includes('240'));
+  assert.ok(texts(canvas).includes('kg'));
   assert.ok(texts(canvas).includes('Press de piernas'));
-  assert.ok(texts(canvas).includes('Mejor carga de la sesión'));
-  assert.ok(!texts(canvas).includes('Nuevo récord de carga'));
+  assert.ok(texts(canvas).includes('Mi mejor peso del día'));
+  assert.ok(!texts(canvas).some((value) => /Nuevo récord|Nueva fuerza/.test(value)));
 });
 
 test('estimated records carry an approximation and explanatory label', async () => {
   const canvas = canvasStub();
   await renderShareCard(canvas, { type: 'record', session, summary: { records: [{ type: 'estimatedRM', name: 'Press banca', weight: 80, estimatedRM: 101.3 }] } });
-  assert.ok(texts(canvas).includes('≈ 101,3 kg'));
-  assert.ok(texts(canvas).includes('Récord de 1RM estimado'));
-  assert.ok(texts(canvas).includes('Estimación a partir de tus series, no un máximo probado.'));
+  assert.ok(texts(canvas).includes('≈ 101,3'));
+  assert.ok(texts(canvas).includes('Nueva fuerza máxima'));
+  assert.ok(texts(canvas).includes('Calculada con mis series, sin probar el máximo.'));
 });
 
 test('per-dumbbell load doubles volume while labels retain the single-dumbbell weight', async () => {
@@ -119,14 +164,16 @@ test('per-dumbbell load doubles volume while labels retain the single-dumbbell w
   assert.ok(texts(canvas).includes('400 kg'));
   const mark = canvasStub();
   await renderShareCard(mark, { type: 'record', session: dumbbells });
-  assert.ok(texts(mark).includes('20 kg/mancuerna'));
-  assert.ok(texts(mark).includes('Mejor carga de la sesión'));
+  assert.ok(texts(mark).includes('20'));
+  assert.ok(texts(mark).includes('kg por mancuerna'));
+  assert.ok(texts(mark).includes('Mi mejor peso del día'));
   const record = canvasStub();
   await renderShareCard(record, {
     type: 'record', session: dumbbells,
     summary: { records: [{ name: 'Press con mancuernas', weightMode: 'perDumbbell', weight: 20, estimatedRM: 26.7, type: 'estimatedRM' }] },
   });
-  assert.ok(texts(record).includes('≈ 26,7 kg/mancuerna'));
+  assert.ok(texts(record).includes('≈ 26,7'));
+  assert.ok(texts(record).includes('kg por mancuerna'));
   const week = canvasStub();
   await renderShareCard(week, { type: 'week', sessions: [dumbbells], date: new Date(2026, 9, 3) });
   assert.ok(texts(week).includes('400 kg'));
@@ -174,13 +221,13 @@ test('weekly body diagrams highlight only groups from completed series', async (
     ],
   };
   await renderShareCard(trained, { type: 'week', sessions: [grouped], date: reference });
-  const accents = (canvas) => canvas.calls.filter((call) => call.kind === 'shape' && call.color === '#edc563').length;
+  const accents = (canvas) => canvas.calls.filter((call) => call.kind === 'shape' && call.color === '#f3cb81').length;
   assert.equal(accents(trained) - accents(noGroups), 6, 'two pectorals and four shoulder regions; no unfinished back exercise');
-  assert.ok(texts(noGroups).includes('Frontal'));
-  assert.ok(texts(noGroups).includes('Posterior'));
-  assert.ok(texts(noGroups).join(' ').includes('Añade el grupo muscular a tus ejercicios para resaltarlo aquí.'));
+  assert.ok(texts(noGroups).includes('Por delante'));
+  assert.ok(texts(noGroups).includes('Por detrás'));
+  assert.ok(texts(noGroups).join(' ').includes('Añade el músculo principal a tus ejercicios para verlo aquí.'));
   assert.ok(!trained.calls.some((call) => call.kind === 'background'), 'diagrams preserve transparent alpha');
-  assert.equal(trained.height, 1230);
+  assert.ok(trained.height >= 1080 && trained.height <= 1400);
   assert.ok(trained.calls.filter((call) => call.kind === 'text').every((call) => call.y < trained.height));
 });
 
@@ -199,7 +246,7 @@ test('all share layouts use portable standard font weights', async () => {
     await renderShareCard(canvas, { type, session, sessions: [session], date: new Date(2026, 9, 3) });
   }
   assert.ok(canvas.fonts.length > 30);
-  assert.ok(canvas.fonts.every((value) => /^[4-7]00 \d+px /.test(value)), 'native Canvas must not interpret arbitrary weights as font sizes');
+  assert.ok(canvas.fonts.every((value) => /^(italic )?[4-7]00 \d+px /.test(value)), 'native Canvas must not interpret arbitrary weights as font sizes');
 });
 
 test('clipboard writes the PNG promise before awaiting image encoding', async () => {

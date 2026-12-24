@@ -1,5 +1,6 @@
 /* Local PNG exports. Photos and training data never leave the device here. */
-const FONT = '-apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif';
+const SANS = '"Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif';
+const DISPLAY = '"Playfair Display", "Iowan Old Style", Georgia, serif';
 const WIDTH = 1080;
 const PAD = 72;
 const INNER = WIDTH - PAD * 2;
@@ -97,11 +98,38 @@ function weekData(sessions, reference) {
   return { days, trainedDates, count, volume, duration, period, groups, missingGroups };
 }
 
-function font(ctx, size, weight = 600) {
+const DARK = {
+  ink: '#f7f4ec', muted: '#c9c8bd', accent: '#f3cb81', done: '#86dfb8', doneInk: '#06251a', background: '#0b0d0b',
+  line: 'rgba(255, 255, 255, 0.17)', empty: 'rgba(255, 255, 255, 0.10)', soft: 'rgba(243, 203, 129, 0.17)',
+  body: '#464b43', bodyDetail: '#6d7368', bodyOutline: '#858c7e',
+  glows: [['rgba(222, 154, 58, 0.52)', 0.12, 0.02], ['rgba(30, 134, 108, 0.50)', 0.98, 0.96]],
+};
+const LIGHT = {
+  ink: '#1e1f1a', muted: '#4c4e45', accent: '#80500a', done: '#1f8a64', doneInk: '#ffffff', background: '#f1ece1',
+  line: 'rgba(52, 44, 24, 0.20)', empty: 'rgba(52, 44, 24, 0.09)', soft: 'rgba(196, 134, 36, 0.17)',
+  body: '#cbc8ba', bodyDetail: '#aeac9b', bodyOutline: '#98967f',
+  glows: [['rgba(240, 184, 96, 0.66)', 0.12, 0.02], ['rgba(118, 196, 168, 0.52)', 0.98, 0.96]],
+};
+const LOGO = 'M10 7h12a6 6 0 0 1 6 6v6M22 25H10a6 6 0 0 1-6-6v-6M23 15l5 5 3-5M9 17l-5-5-3 5';
+const TROPHY = 'M7.8 4h8.4v5.8a4.2 4.2 0 0 1-8.4 0V4ZM7.8 5.5H4.5v1.6a3.5 3.5 0 0 0 3.5 3.5M16.2 5.5h3.3v1.6a3.5 3.5 0 0 1-3.5 3.5M12 14v3.5M8.5 20.5c0-1.7 1.5-3 3.5-3s3.5 1.3 3.5 3Z';
+const FOOTER = 138;
+
+// ---- Type ----
+
+function font(ctx, size, weight = 600, display = false) {
   // Standard font weights also parse reliably in native Canvas PNG renderers.
   // Some engines interpret arbitrary weights such as 750 as a font size.
   const standardWeight = weight >= 700 ? 700 : weight >= 600 ? 600 : weight >= 500 ? 500 : 400;
-  ctx.font = `${standardWeight} ${size}px ${FONT}`;
+  ctx.font = `${display ? 'italic ' : ''}${standardWeight} ${size}px ${display ? DISPLAY : SANS}`;
+  if ('letterSpacing' in ctx) ctx.letterSpacing = `${((display ? -0.012 : size > 40 ? -0.042 : -0.012) * size).toFixed(2)}px`;
+}
+
+/** The type of the app has to be ready first, or the card would be measured with one font and painted with another. */
+async function loadType() {
+  const fonts = globalThis.document?.fonts;
+  if (typeof fonts?.load !== 'function') return;
+  const wanted = [`500 40px ${SANS}`, `700 40px ${SANS}`, `italic 500 40px ${DISPLAY}`].map((value) => fonts.load(value));
+  try { await Promise.race([Promise.all(wanted), new Promise((resolve) => { setTimeout(resolve, 1500); })]); } catch {}
 }
 
 function linesFor(ctx, value, maxWidth) {
@@ -130,25 +158,13 @@ function linesFor(ctx, value, maxWidth) {
   return lines.length ? lines : [''];
 }
 
-function headingLayout(ctx, value, size, maxLines = 3) {
-  let lines;
-  do {
-    font(ctx, size, 750);
-    lines = linesFor(ctx, value, INNER);
-    if (lines.length <= maxLines || size <= 40) break;
-    size -= 2;
-  } while (size > 0);
-  return { lines, size, height: lines.length * size * 1.1 };
-}
-
-function writeLines(ctx, lines, x, y, size, color, weight = 600, leading = 1.18) {
-  font(ctx, size, weight);
+function writeLines(ctx, lines, x, y, size, color, { weight = 600, leading = 1.18, display = false } = {}) {
+  font(ctx, size, weight, display);
   ctx.fillStyle = color;
   for (const line of lines) {
     ctx.fillText(line, x, y);
     y += size * leading;
   }
-  return y;
 }
 
 function fittedText(ctx, value, x, y, maxWidth, size, color, weight = 600, minimum = 20) {
@@ -161,14 +177,7 @@ function fittedText(ctx, value, x, y, maxWidth, size, color, weight = 600, minim
   ctx.fillText(value, x, y, maxWidth);
 }
 
-function trackedText(ctx, value, x, y, color, size = 20, tracking = 2.2) {
-  font(ctx, size, 700);
-  ctx.fillStyle = color;
-  for (const character of Array.from(value)) {
-    ctx.fillText(character, x, y);
-    x += ctx.measureText(character).width + tracking;
-  }
-}
+// ---- Shapes ----
 
 function roundedPath(ctx, x, y, width, height, radius) {
   ctx.beginPath();
@@ -189,34 +198,79 @@ function roundedPath(ctx, x, y, width, height, radius) {
   ctx.closePath();
 }
 
-function paintBackground(ctx, width, height, style, colors, photo) {
-  if (style === 'transparent') return;
+/** An icon of the app, drawn from the same path. Decoration: without Path2D the card is still complete. */
+function glyph(ctx, path, x, y, size, box, color, stroke) {
+  if (typeof globalThis.Path2D !== 'function') return;
   ctx.save();
-  roundedPath(ctx, 0, 0, width, height, 56);
+  ctx.translate(x, y);
+  ctx.scale(size / box, size / box);
+  ctx.strokeStyle = color;
+  ctx.lineWidth = stroke;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  ctx.stroke(new Path2D(path));
+  ctx.restore();
+}
+
+function check(ctx, x, y, size, color) {
+  ctx.strokeStyle = color;
+  ctx.lineWidth = size * 0.3;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  ctx.beginPath();
+  ctx.moveTo(x - size * 0.95, y + size * 0.05);
+  ctx.lineTo(x - size * 0.25, y + size * 0.75);
+  ctx.lineTo(x + size * 1.05, y - size * 0.7);
+  ctx.stroke();
+}
+
+/** Sticker cards are rounded glass. A story or a square fills its whole frame. */
+function paintBackground(ctx, width, height, { style, format }, colors, photo) {
+  if (style === 'transparent') return;
+  const radius = format === 'sticker' ? 68 : 0;
+  ctx.save();
+  roundedPath(ctx, 0, 0, width, height, radius);
   ctx.clip();
   ctx.fillStyle = colors.background;
   ctx.fillRect(0, 0, width, height);
   if (style === 'photo' && photo) {
     const photoWidth = photo.naturalWidth || photo.width;
     const photoHeight = photo.naturalHeight || photo.height;
-    if (!photoWidth || !photoHeight) throw new Error('La foto todavía no está lista. Vuelve a seleccionarla.');
+    if (!photoWidth || !photoHeight) throw new Error('La foto todavía no está lista. Vuelve a elegirla.');
     const scale = Math.max(width / photoWidth, height / photoHeight);
     ctx.drawImage(photo, (width - photoWidth * scale) / 2, (height - photoHeight * scale) / 2, photoWidth * scale, photoHeight * scale);
     const shade = ctx.createLinearGradient(0, 0, 0, height);
-    shade.addColorStop(0, 'rgba(12, 14, 12, 0.36)');
-    shade.addColorStop(0.48, 'rgba(12, 14, 12, 0.57)');
-    shade.addColorStop(1, 'rgba(12, 14, 12, 0.86)');
+    shade.addColorStop(0, 'rgba(8, 9, 8, 0.42)');
+    shade.addColorStop(0.48, 'rgba(8, 9, 8, 0.58)');
+    shade.addColorStop(1, 'rgba(8, 9, 8, 0.86)');
     ctx.fillStyle = shade;
     ctx.fillRect(0, 0, width, height);
+  } else if (typeof ctx.createRadialGradient === 'function') {
+    for (const [color, x, y] of colors.glows) {
+      const light = ctx.createRadialGradient(width * x, height * y, 0, width * x, height * y, Math.max(width, height * 0.62) * 0.86);
+      light.addColorStop(0, color);
+      light.addColorStop(1, color.replace(/[\d.]+\)$/, '0)'));
+      ctx.fillStyle = light;
+      ctx.fillRect(0, 0, width, height);
+    }
   }
   ctx.restore();
+  if (!radius) return;
+  const edge = ctx.createLinearGradient(0, 0, 0, height);
+  edge.addColorStop(0, 'rgba(255, 255, 255, 0.42)');
+  edge.addColorStop(0.16, 'rgba(255, 255, 255, 0.14)');
+  edge.addColorStop(1, 'rgba(255, 255, 255, 0.10)');
+  roundedPath(ctx, 1.5, 1.5, width - 3, height - 3, radius - 1.5);
+  ctx.strokeStyle = edge;
+  ctx.lineWidth = 3;
+  ctx.stroke();
 }
 
-function divider(ctx, y, colors) {
+function rule(ctx, y, colors) {
   ctx.save();
   ctx.shadowColor = 'transparent';
   ctx.strokeStyle = colors.line;
-  ctx.lineWidth = 1.5;
+  ctx.lineWidth = 2;
   ctx.beginPath();
   ctx.moveTo(PAD, y);
   ctx.lineTo(WIDTH - PAD, y);
@@ -224,107 +278,134 @@ function divider(ctx, y, colors) {
   ctx.restore();
 }
 
-function drawMetrics(ctx, metrics, y, colors) {
-  const gap = 34;
-  const column = (INNER - gap * (metrics.length - 1)) / metrics.length;
-  metrics.forEach(([label, value], index) => {
-    const x = PAD + index * (column + gap);
-    fittedText(ctx, label, x, y, column, 25, colors.muted, 500);
-    fittedText(ctx, value, x, y + 42, column, 46, colors.ink, 750, 28);
-  });
-  return y + 100;
+// ---- Blocks: a card is a stack of them, and each one knows its height before anything is painted ----
+
+const gap = (height) => ({ height, draw() {} });
+const divider = (ctx, colors) => ({ height: 2, draw: (y) => rule(ctx, y, colors) });
+const heightOf = (blocks) => blocks.reduce((sum, block) => sum + block.height, 0);
+
+function paragraph(ctx, value, size, color, { weight = 500, leading = 1.35 } = {}) {
+  font(ctx, size, weight);
+  const lines = linesFor(ctx, value, INNER);
+  return { height: lines.length * size * leading, draw: (y) => writeLines(ctx, lines, PAD, y, size, color, { weight, leading }) };
 }
 
-function drawFooter(ctx, height, profile, brand, colors) {
-  const y = height - 68;
-  divider(ctx, y - 30, colors);
-  ctx.save();
-  ctx.strokeStyle = colors.accent;
-  ctx.lineWidth = 4.5;
-  ctx.lineCap = 'round';
-  // Two returning strokes form a small, original repetition mark.
-  ctx.beginPath();
-  ctx.moveTo(PAD + 2, y + 9);
-  ctx.lineTo(PAD + 2, y + 25);
-  ctx.quadraticCurveTo(PAD + 2, y + 36, PAD + 13, y + 36);
-  ctx.lineTo(PAD + 29, y + 36);
-  ctx.lineTo(PAD + 22, y + 29);
-  ctx.moveTo(PAD + 32, y + 30);
-  ctx.lineTo(PAD + 32, y + 14);
-  ctx.quadraticCurveTo(PAD + 32, y + 3, PAD + 21, y + 3);
-  ctx.lineTo(PAD + 6, y + 3);
-  ctx.lineTo(PAD + 13, y + 10);
-  ctx.stroke();
-  ctx.restore();
-  fittedText(ctx, brand, PAD + 50, y, 330, 37, colors.ink, 700);
+/** The first words in the type of the interface, the ones that matter in Playfair. */
+function heading(ctx, lead, accent, size, colors, maxLines = 4) {
+  let plain, display;
+  for (; ; size -= 2) {
+    font(ctx, size, 700);
+    plain = lead ? linesFor(ctx, lead, INNER) : [];
+    font(ctx, Math.round(size * 1.08), 500, true);
+    display = accent ? linesFor(ctx, accent, INNER) : [];
+    if (plain.length + display.length <= maxLines || size <= 44) break;
+  }
+  const big = Math.round(size * 1.08), top = plain.length * size * 1.1;
+  return {
+    height: top + display.length * big * 1.14,
+    draw(y) {
+      writeLines(ctx, plain, PAD, y, size, colors.ink, { weight: 700, leading: 1.1 });
+      writeLines(ctx, display, PAD, y + top, big, colors.accent, { weight: 500, leading: 1.14, display: true });
+    },
+  };
+}
+
+const metrics = (ctx, values, colors) => ({
+  height: 100,
+  draw(y) {
+    const space = 34, column = (INNER - space * (values.length - 1)) / values.length;
+    values.forEach(([label, value], index) => {
+      const x = PAD + index * (column + space);
+      fittedText(ctx, label, x, y, column, 27, colors.muted, 500);
+      fittedText(ctx, value, x, y + 40, column, 50, colors.ink, 700, 28);
+    });
+  },
+});
+
+function pill(ctx, value, colors) {
+  return {
+    height: 60,
+    draw(y) {
+      font(ctx, 29, 600);
+      const width = ctx.measureText(value).width + 96;
+      ctx.save();
+      ctx.shadowColor = 'transparent';
+      roundedPath(ctx, PAD, y, width, 60, 30);
+      ctx.fillStyle = colors.soft;
+      ctx.fill();
+      ctx.restore();
+      glyph(ctx, TROPHY, PAD + 22, y + 13, 34, 24, colors.accent, 1.9);
+      writeLines(ctx, [value], PAD + 68, y + 13, 29, colors.accent);
+    },
+  };
+}
+
+function footer(ctx, height, profile, brand, colors) {
+  const y = height - 88;
+  rule(ctx, height - FOOTER + 18, colors);
+  glyph(ctx, LOGO, PAD - 2, y - 2, 46, 32, colors.accent, 2.7);
+  font(ctx, 39, 700);
+  const name = textValue(brand, 'Repite').toLowerCase(), width = ctx.measureText(name).width;
+  writeLines(ctx, [name], PAD + 60, y - 3, 39, colors.ink, { weight: 700 });
+  writeLines(ctx, ['.'], PAD + 60 + width, y - 3, 39, colors.accent, { weight: 700 });
   const handle = textValue(profile.handle).replace(/^@+/, '');
   const credit = handle ? `@${handle}` : textValue(profile.displayName);
-  if (credit) {
-    ctx.save();
-    ctx.textAlign = 'right';
-    fittedText(ctx, credit, WIDTH - PAD, y + 5, INNER - 410, 30, colors.ink, 500, 19);
-    ctx.restore();
-  }
+  if (!credit) return;
+  ctx.save();
+  ctx.textAlign = 'right';
+  fittedText(ctx, credit, WIDTH - PAD, y + 5, INNER - 330, 31, colors.ink, 500, 19);
+  ctx.restore();
 }
 
-function exerciseLayouts(ctx, completed, size = 34) {
-  font(ctx, size, 550);
-  return completed.map((exercise) => {
-    const lines = linesFor(ctx, exercise.name, INNER - 112);
-    return { exercise, lines, size, height: Math.max(size * 1.18, lines.length * size * 1.18) + 21 };
-  });
-}
+// ---- The three cards ----
 
-function drawSession(ctx, session, summary, options, colors, height, offset) {
-  const title = headingLayout(ctx, textValue(session.title, 'Mi entrenamiento'), 68);
-  let y = offset;
-  trackedText(ctx, 'ENTRENAMIENTO COMPLETADO', PAD, y, colors.accent);
-  y += 46;
-  y = writeLines(ctx, title.lines, PAD, y, title.size, colors.ink, 750, 1.1);
-  y += 16;
-  fittedText(ctx, dateLabel(summary.date), PAD, y, INNER, 28, colors.muted, 500);
-  y += 67;
-  y = drawMetrics(ctx, [
-    ['Duración', durationLabel(summary.duration)],
-    ['Volumen', `${number(summary.volume)} kg`],
-    ['Récords', number(summary.recordCount)],
-  ], y, colors);
-  divider(ctx, y, colors);
-  y += 31;
-  trackedText(ctx, `${number(summary.sets)} SERIES · ${summary.completed.length} EJERCICIOS`, PAD, y, colors.muted, 18, 1.6);
-  y += 47;
-  const layouts = exerciseLayouts(ctx, summary.completed, options.format === 'square' ? 32 : 34);
-  const bottom = height - 174;
-  let rendered = 0;
-  for (const row of layouts) {
-    const moreSpace = rendered < layouts.length - 1 ? 44 : 0;
-    if (y + row.height + moreSpace > bottom) break;
-    fittedText(ctx, `${row.exercise.sets.length}×`, PAD, y, 90, 35, colors.accent, 750);
-    writeLines(ctx, row.lines, PAD + 112, y + 1, row.size, colors.ink, 550);
-    y += row.height;
-    rendered += 1;
+const plural = (count, one, many) => `${number(count)} ${count === 1 ? one : many}`;
+const setLabel = (set) => positive(set.weight) > 0 ? `${number(set.weight, 2)} kg × ${number(set.reps)}` : `${plural(positive(set.reps), 'repetición', 'repeticiones')}`;
+const bestSet = (sets) => sets.reduce((best, set) => !best || positive(set.weight) > positive(best.weight) || (positive(set.weight) === positive(best.weight) && positive(set.reps) > positive(best.reps)) ? set : best, null);
+const totals = (summary) => [['Duración', durationLabel(summary.duration)], ['Series', number(summary.sets)], ['Peso movido', `${number(summary.volume)} kg`]];
+
+function sessionBlocks(ctx, summary, [lead, accent], colors, room) {
+  const blocks = [
+    paragraph(ctx, dateLabel(summary.date), 30, colors.muted),
+    gap(12),
+    heading(ctx, lead, accent, 86, colors),
+    ...(summary.recordCount ? [gap(24), pill(ctx, plural(summary.recordCount, 'récord', 'récords'), colors)] : []),
+    gap(36),
+    metrics(ctx, totals(summary), colors),
+    gap(22),
+  ];
+  if (!summary.completed.length) return [...blocks, divider(ctx, colors), gap(26), paragraph(ctx, 'No hay series marcadas en este entrenamiento.', 30, colors.muted)];
+  let left = room - heightOf(blocks), shown = 0;
+  for (const { name, sets } of summary.completed) {
+    const best = setLabel(bestSet(sets));
+    font(ctx, 30, 500);
+    const side = Math.min(300, ctx.measureText(best).width);
+    font(ctx, 33, 600);
+    const lines = linesFor(ctx, name, INNER - 88 - side - 28), height = lines.length * 33 * 1.24 + 38;
+    if (height + (shown < summary.completed.length - 1 ? 62 : 0) > left) break;
+    left -= height;
+    shown += 1;
+    blocks.push({ height, draw(y) {
+      rule(ctx, y, colors);
+      fittedText(ctx, `${number(sets.length)}×`, PAD, y + 19, 80, 33, colors.accent, 700);
+      writeLines(ctx, lines, PAD + 88, y + 19, 33, colors.ink, { leading: 1.24 });
+      ctx.save();
+      ctx.textAlign = 'right';
+      fittedText(ctx, best, WIDTH - PAD, y + 21, 300, 30, colors.muted, 500);
+      ctx.restore();
+    } });
   }
-  if (rendered < layouts.length) {
-    fittedText(ctx, `… y ${layouts.length - rendered} ${layouts.length - rendered === 1 ? 'ejercicio más' : 'ejercicios más'}`, PAD, y + 4, INNER, 28, colors.muted, 500);
-  } else if (!layouts.length) {
-    fittedText(ctx, 'No hay series completadas en esta sesión.', PAD, y, INNER, 29, colors.muted, 500);
-  }
+  const more = summary.completed.length - shown;
+  if (more) blocks.push(divider(ctx, colors), gap(18), paragraph(ctx, `Y ${plural(more, 'ejercicio más', 'ejercicios más')}`, 30, colors.muted));
+  return blocks;
 }
 
 function chooseRecord(summary) {
   if (summary.records.length) {
-    const records = [...summary.records].sort((a, b) => {
-      const value = (record) => record.type === 'estimatedRM' ? positive(record.estimatedRM) : positive(record.weight);
-      return value(b) - value(a);
-    });
-    const record = records[0];
+    const value = (record) => record.type === 'estimatedRM' ? positive(record.estimatedRM) : positive(record.weight);
+    const record = [...summary.records].sort((a, b) => value(b) - value(a))[0];
     const estimated = record.type === 'estimatedRM';
-    return {
-      name: textValue(record.name, 'Mi ejercicio'),
-      value: estimated ? positive(record.estimatedRM) : positive(record.weight),
-      caption: estimated ? 'Récord de 1RM estimado' : 'Nuevo récord de carga',
-      estimated, isRecord: true, weightMode: record.weightMode,
-    };
+    return { name: textValue(record.name, 'Mi ejercicio'), value: value(record), caption: estimated ? 'Nueva fuerza máxima' : 'Nuevo récord', estimated, isRecord: true, weightMode: record.weightMode };
   }
   let best = null;
   for (const exercise of summary.completed) {
@@ -334,81 +415,35 @@ function chooseRecord(summary) {
       }
     }
   }
-  return best ? { ...best, caption: 'Mejor carga de la sesión', isRecord: false, estimated: false } : {
-    name: 'Sin carga registrada', value: 0, caption: 'Completa una serie con peso para compartir tu marca.',
-    isRecord: false, estimated: false,
-  };
+  return best ? { ...best, caption: 'Mi mejor peso del día', isRecord: false, estimated: false }
+    : { name: 'Todavía sin peso', value: 0, caption: 'Marca una serie con peso para compartir tu marca.', isRecord: false, estimated: false };
 }
 
-function drawRecordBadge(ctx, x, y, colors, isRecord) {
-  ctx.save();
-  ctx.shadowColor = 'transparent';
-  ctx.fillStyle = colors.accent;
-  ctx.beginPath();
-  ctx.arc(x + 42, y + 42, 42, 0, Math.PI * 2);
-  ctx.fill();
-  if (isRecord) {
-    ctx.beginPath();
-    ctx.moveTo(x + 19, y + 76);
-    ctx.lineTo(x + 6, y + 111);
-    ctx.lineTo(x + 28, y + 104);
-    ctx.lineTo(x + 39, y + 117);
-    ctx.lineTo(x + 47, y + 81);
-    ctx.moveTo(x + 49, y + 81);
-    ctx.lineTo(x + 61, y + 115);
-    ctx.lineTo(x + 71, y + 101);
-    ctx.lineTo(x + 92, y + 105);
-    ctx.lineTo(x + 69, y + 75);
-    ctx.fill();
-  }
-  ctx.strokeStyle = colors.background;
-  ctx.lineWidth = 6;
-  ctx.lineCap = 'round';
-  ctx.lineJoin = 'round';
-  ctx.beginPath();
-  ctx.moveTo(x + 24, y + 42);
-  ctx.lineTo(x + 37, y + 55);
-  ctx.lineTo(x + 60, y + 31);
-  ctx.stroke();
-  ctx.restore();
-}
-
-function drawRecord(ctx, summary, colors, height, offset) {
+function recordBlocks(ctx, summary, colors, room) {
   const record = chooseRecord(summary);
-  let y = offset;
-  trackedText(ctx, record.isRecord ? 'MARCA PERSONAL' : 'MI ENTRENAMIENTO', PAD, y, colors.accent);
-  y += 59;
-  drawRecordBadge(ctx, PAD, y, colors, record.isRecord);
-  y += 142;
-  const unit = record.weightMode === 'perDumbbell' ? 'kg/mancuerna' : 'kg';
-  fittedText(ctx, record.value ? `${record.estimated ? '≈ ' : ''}${number(record.value, 1)} ${unit}` : '—', PAD - 5, y, INNER, 146, colors.ink, 750, 86);
-  y += 167;
-  const title = headingLayout(ctx, record.name, 54, 3);
-  y = writeLines(ctx, title.lines, PAD, y, title.size, colors.ink, 650, 1.12);
-  y += 22;
-  const caption = linesForWithFont(ctx, record.caption, INNER, 30);
-  y = writeLines(ctx, caption, PAD, y, 30, colors.muted, 500);
-  if (record.reps) {
-    y += 14;
-    fittedText(ctx, `${number(record.reps)} repeticiones`, PAD, y, INNER, 27, colors.muted, 500);
-    y += 33;
-  }
-  y += 27;
-  fittedText(ctx, dateLabel(summary.date), PAD, y, INNER, 27, colors.muted, 500);
-  if (record.estimated) {
-    y += 45;
-    fittedText(ctx, 'Estimación a partir de tus series, no un máximo probado.', PAD, y, INNER, 24, colors.muted, 500);
-  }
-  if (y + 175 < height - 175) {
-    y += 72;
-    divider(ctx, y - 25, colors);
-    drawMetrics(ctx, [['Duración', durationLabel(summary.duration)], ['Series', number(summary.sets)]], y, colors);
-  }
-}
-
-function linesForWithFont(ctx, value, width, size, weight = 500) {
-  font(ctx, size, weight);
-  return linesFor(ctx, value, width);
+  const amount = record.value ? `${record.estimated ? '≈ ' : ''}${number(record.value, record.estimated ? 1 : 2)}` : '—';
+  const unit = !record.value ? '' : record.weightMode === 'perDumbbell' ? 'kg por mancuerna' : 'kg';
+  const blocks = [
+    paragraph(ctx, dateLabel(summary.date), 30, colors.muted),
+    gap(26),
+    record.isRecord ? pill(ctx, record.caption, colors) : paragraph(ctx, record.caption, 34, colors.ink, { weight: 600 }),
+    gap(record.isRecord ? 34 : 18),
+    { height: 214, draw(y) {
+      font(ctx, 206, 700);
+      const width = ctx.measureText(amount).width, stacked = unit.length > 3;
+      writeLines(ctx, [amount], PAD - 8, y, 206, colors.ink, { weight: 700 });
+      if (!unit) return;
+      if (stacked && width + 330 > INNER) { fittedText(ctx, unit, PAD, y + 206, INNER, 40, colors.muted, 600); return; }
+      fittedText(ctx, unit, PAD + width + 12, y + 132, INNER - width - 12, 58, colors.muted, 600);
+    } },
+    gap(unit.length > 3 ? 62 : 22),
+    heading(ctx, '', record.name, 68, colors, 3),
+    gap(14),
+    ...(record.reps ? [paragraph(ctx, plural(record.reps, 'repetición', 'repeticiones'), 33, colors.muted)] : []),
+    ...(record.estimated ? [paragraph(ctx, 'Calculada con mis series, sin probar el máximo.', 30, colors.muted)] : []),
+  ];
+  const end = [gap(40), divider(ctx, colors), gap(30), metrics(ctx, totals(summary), colors), gap(14)];
+  return heightOf(blocks) + heightOf(end) <= room ? [...blocks, ...end] : blocks;
 }
 
 function drawBody(ctx, centerX, top, height, view, groups, colors) {
@@ -472,151 +507,102 @@ function drawBody(ctx, centerX, top, height, view, groups, colors) {
   ctx.restore();
 }
 
-function drawWeek(ctx, data, colors, height, offset, format) {
-  const compact = format === 'square';
-  let y = offset;
-  trackedText(ctx, 'ÚLTIMOS 7 DÍAS', PAD, y, colors.accent);
-  y += compact ? 34 : 46;
-  const title = headingLayout(ctx, 'Así se construye\nla constancia.', compact ? 48 : 64);
-  y = writeLines(ctx, title.lines, PAD, y, title.size, colors.ink, 750, 1.1);
-  y += compact ? 12 : 18;
-  fittedText(ctx, data.period, PAD, y, INNER, compact ? 24 : 27, colors.muted, 500);
-  y += compact ? 44 : 56;
-  fittedText(ctx, String(data.trainedDates.size), PAD - 5, y, 155, compact ? 86 : 108, colors.accent, 750);
-  font(ctx, compact ? 30 : 34, 550);
-  ctx.fillStyle = colors.ink;
-  ctx.fillText(data.trainedDates.size === 1 ? 'día entrenado' : 'días entrenados', PAD + 126, y + (compact ? 25 : 34));
-  font(ctx, compact ? 22 : 25, 500);
-  ctx.fillStyle = colors.muted;
-  ctx.fillText('Cada sesión suma.', PAD + 128, y + (compact ? 65 : 79));
-  y += compact ? 106 : 138;
-  trackedText(ctx, 'GRUPOS ENTRENADOS', PAD, y, colors.muted, 18, 1.6);
-  y += compact ? 29 : 32;
-  const bodyHeight = compact ? 160 : 190;
-  const bodyLeft = PAD + INNER * 0.38;
-  const bodyRight = PAD + INNER * 0.62;
-  drawBody(ctx, bodyLeft, y, bodyHeight, 'front', data.groups, colors);
-  drawBody(ctx, bodyRight, y, bodyHeight, 'back', data.groups, colors);
-  ctx.save();
-  ctx.textAlign = 'center';
-  font(ctx, compact ? 18 : 20, 500);
-  ctx.fillStyle = colors.muted;
-  ctx.fillText('Frontal', bodyLeft, y + bodyHeight + 8);
-  ctx.fillText('Posterior', bodyRight, y + bodyHeight + 8);
-  ctx.restore();
-  y += bodyHeight + (compact ? 40 : 45);
-  const explanation = !data.groups.size
-    ? 'Añade el grupo muscular a tus ejercicios para resaltarlo aquí.'
-    : data.missingGroups ? 'Los ejercicios sin grupo muscular no se resaltan.' : 'Zonas de las series completadas.';
-  const explanationSize = compact ? 21 : 23;
-  const explanationLines = linesForWithFont(ctx, explanation, INNER, explanationSize);
-  y = writeLines(ctx, explanationLines, PAD, y, explanationSize, colors.muted, 500);
-  y += compact ? 24 : 30;
-  const step = INNER / 7;
-  const dayNames = ['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb'];
-  data.days.forEach((date, index) => {
-    const x = PAD + step * (index + 0.5);
-    const trained = data.trainedDates.has(dayKey(date));
-    ctx.save();
-    ctx.textAlign = 'center';
-    font(ctx, compact ? 22 : 24, 550);
-    ctx.fillStyle = colors.muted;
-    ctx.fillText(dayNames[date.getDay()], x, y);
-    ctx.shadowColor = 'transparent';
-    ctx.beginPath();
-    const circleY = y + (compact ? 63 : 85);
-    ctx.arc(x, circleY, compact ? 34 : 43, 0, Math.PI * 2);
-    ctx.fillStyle = trained ? colors.accent : colors.empty;
-    ctx.fill();
-    if (trained) {
-      ctx.strokeStyle = colors.background;
-      ctx.lineWidth = 5;
-      ctx.lineCap = 'round';
-      ctx.lineJoin = 'round';
-      ctx.beginPath();
-      ctx.moveTo(x - 15, circleY);
-      ctx.lineTo(x - 4, circleY + 12);
-      ctx.lineTo(x + 18, circleY - 12);
-      ctx.stroke();
-    } else {
-      ctx.strokeStyle = colors.line;
-      ctx.lineWidth = 1.5;
-      ctx.stroke();
-    }
-    font(ctx, 22, 500);
-    ctx.fillStyle = colors.muted;
-    ctx.fillText(String(date.getDate()), x, y + (compact ? 119 : 149));
-    ctx.restore();
-  });
-  y += compact ? 161 : 193;
-  divider(ctx, y - 10, colors);
-  drawMetrics(ctx, [
-    ['Sesiones', number(data.count)],
-    ['Volumen', `${number(data.volume)} kg`],
-    ['Duración', durationLabel(data.duration)],
-  ], y, colors);
-  if (!data.trainedDates.size && y + 151 < height - 174) {
-    fittedText(ctx, 'Todo empieza con una sesión.', PAD, y + 131, INNER, 26, colors.muted, 500);
-  }
+function weekBlocks(ctx, data, colors, compact) {
+  const count = data.trainedDates.size, size = compact ? 306 : 360;
+  const about = !data.groups.size
+    ? 'Añade el músculo principal a tus ejercicios para verlo aquí.'
+    : data.missingGroups ? 'Los ejercicios sin músculo indicado no se colorean.' : '';
+  return [
+    paragraph(ctx, data.period, 30, colors.muted),
+    gap(10),
+    { height: 104, draw(y) {
+      writeLines(ctx, ['Mi'], PAD, y, 86, colors.ink, { weight: 700 });
+      const width = ctx.measureText('Mi').width;
+      writeLines(ctx, ['semana.'], PAD + width + 22, y - 5, 93, colors.accent, { weight: 500, display: true });
+    } },
+    gap(compact ? 18 : 40),
+    { height: size + 40, draw(y) {
+      const middle = y + size / 2 - (compact ? 118 : 128);
+      writeLines(ctx, [number(count)], PAD - 6, middle, compact ? 170 : 188, colors.ink, { weight: 700 });
+      writeLines(ctx, [count === 1 ? 'día entrenado' : 'días entrenados'], PAD, middle + (compact ? 190 : 210), 36, colors.muted, { weight: 600 });
+      const back = WIDTH - PAD - size * 0.22, front = back - size * 0.56;
+      drawBody(ctx, front, y, size, 'front', data.groups, colors);
+      drawBody(ctx, back, y, size, 'back', data.groups, colors);
+      ctx.save();
+      ctx.textAlign = 'center';
+      writeLines(ctx, ['Por delante'], front, y + size + 8, 23, colors.muted, { weight: 500 });
+      writeLines(ctx, ['Por detrás'], back, y + size + 8, 23, colors.muted, { weight: 500 });
+      ctx.restore();
+    } },
+    ...(about ? [gap(10), paragraph(ctx, about, 24, colors.muted)] : []),
+    gap(compact ? 22 : 38),
+    { height: 134, draw(y) {
+      const step = INNER / 7, radius = 42, names = ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'];
+      data.days.forEach((date, index) => {
+        const x = PAD + step * (index + 0.5), trained = data.trainedDates.has(dayKey(date)), center = y + 44 + radius;
+        ctx.save();
+        ctx.textAlign = 'center';
+        writeLines(ctx, [names[date.getDay()]], x, y, 26, colors.muted, { weight: 500 });
+        ctx.shadowColor = 'transparent';
+        ctx.beginPath();
+        ctx.arc(x, center, radius, 0, Math.PI * 2);
+        ctx.fillStyle = trained ? colors.done : colors.empty;
+        ctx.fill();
+        if (trained) check(ctx, x, center, 17, colors.doneInk);
+        else writeLines(ctx, [number(date.getDate())], x, center - 18, 32, colors.muted);
+        ctx.restore();
+      });
+    } },
+    gap(compact ? 24 : 38),
+    divider(ctx, colors),
+    gap(compact ? 22 : 30),
+    metrics(ctx, [['Entrenamientos', number(data.count)], ['Duración', durationLabel(data.duration)], ['Peso movido', `${number(data.volume)} kg`]], colors),
+    gap(compact ? 0 : 14),
+  ];
 }
 
 /**
- * Paint a share-ready PNG with no external fonts, assets, uploads or dependencies.
+ * Paint a share-ready PNG with the type of the app and no uploads or dependencies.
  * Dark transparent exports use light text; light transparent exports use dark text.
  * Story: 1080×1920. Square: 1080×1080. Sticker: 1080×content height.
+ * `heading` is [first words, words in Playfair]; without it the title of the session is used.
  * Resolves after preparing the PNG, keeping the subsequent iPhone share gesture fast.
  */
 export async function renderShareCard(canvas, options = {}) {
   if (!canvas || typeof canvas.getContext !== 'function') throw new Error('No se pudo preparar la imagen.');
   preparedImages.delete(canvas);
+  await loadType();
   const type = ['session', 'record', 'week'].includes(options.type) ? options.type : 'session';
   const format = ['story', 'square', 'sticker'].includes(options.format) ? options.format : 'sticker';
   const requestedStyle = ['transparent', 'card', 'photo'].includes(options.style) ? options.style : 'transparent';
   const style = requestedStyle === 'photo' && !options.photo ? 'card' : requestedStyle;
   const light = options.theme === 'light' && style !== 'photo';
-  const colors = light ? {
-    ink: '#20211f', muted: '#5c5e56', accent: '#94701c', background: '#f3f0e7',
-    line: 'rgba(32, 33, 31, 0.2)', empty: 'rgba(32, 33, 31, 0.07)',
-    body: '#c3c5b9', bodyDetail: '#a5aa98', bodyOutline: '#969e8b',
-  } : {
-    ink: '#faf9f3', muted: '#c2c4b9', accent: '#edc563', background: '#20211f',
-    line: 'rgba(250, 249, 243, 0.22)', empty: 'rgba(250, 249, 243, 0.09)',
-    body: '#484e42', bodyDetail: '#757b6a', bodyOutline: '#8c9481',
-  };
+  const colors = light ? LIGHT : DARK;
   const ctx = canvas.getContext('2d');
   if (!ctx) throw new Error('Tu navegador no permite crear esta imagen. Prueba a actualizarlo.');
   const session = options.session || {};
   const summary = sessionData(session, options.summary || {});
-  const reference = validDate(options.date) || new Date();
-  const week = type === 'week' ? weekData(options.sessions, reference) : null;
-  let contentHeight;
-  if (type === 'session') {
-    const title = headingLayout(ctx, textValue(session.title, 'Mi entrenamiento'), 68);
-    const rows = exerciseLayouts(ctx, summary.completed);
-    contentHeight = 550 + title.height + rows.slice(0, 9).reduce((sum, row) => sum + row.height, 0) + (rows.length > 9 ? 46 : 0);
-    contentHeight = Math.max(630, Math.min(1440, contentHeight));
-  } else if (type === 'record') {
-    const record = chooseRecord(summary);
-    const title = headingLayout(ctx, record.name, 54, 3);
-    contentHeight = 665 + title.height + (record.reps ? 48 : 0) + (record.estimated ? 45 : 0);
-  } else contentHeight = 1230;
-  const height = format === 'story' ? 1920 : format === 'square' ? 1080 : Math.ceil(contentHeight / 10) * 10;
+  const title = Array.isArray(options.heading) ? options.heading.map((part) => textValue(part)) : ['', textValue(session.title, 'Mi entrenamiento')];
+  const frame = { story: 1920, square: 1080 }[format], top = format === 'story' ? 150 : 72;
+  const room = frame ? frame - top - FOOTER - (format === 'story' ? 110 : 16) : 1540;
+  const blocks = type === 'record' ? recordBlocks(ctx, summary, colors, room)
+    : type === 'week' ? weekBlocks(ctx, weekData(options.sessions, validDate(options.date) || new Date()), colors, format === 'square')
+    : sessionBlocks(ctx, summary, title, colors, room);
+  const content = heightOf(blocks), height = frame || Math.ceil((top + content + 30 + FOOTER) / 10) * 10;
   canvas.width = WIDTH;
   canvas.height = height;
   // Setting dimensions resets the context, including its alpha and transforms.
   ctx.clearRect(0, 0, WIDTH, height);
   ctx.textBaseline = 'top';
-  paintBackground(ctx, WIDTH, height, style, colors, options.photo);
-  if (style === 'transparent') {
-    ctx.shadowColor = light ? 'rgba(255, 255, 255, 0.35)' : 'rgba(0, 0, 0, 0.34)';
-    ctx.shadowBlur = 3;
+  paintBackground(ctx, WIDTH, height, { style, format }, colors, options.photo);
+  if (style !== 'card') {
+    ctx.shadowColor = light ? 'rgba(255, 255, 255, 0.45)' : 'rgba(0, 0, 0, 0.42)';
+    ctx.shadowBlur = 10;
     ctx.shadowOffsetY = 1;
   }
-  const offset = format === 'story' ? Math.max(110, Math.floor((height - contentHeight) / 2)) : 65;
-  if (type === 'session') drawSession(ctx, session, summary, { format }, colors, height, offset);
-  else if (type === 'record') drawRecord(ctx, summary, colors, height, offset);
-  else drawWeek(ctx, week, colors, height, offset, format);
-  drawFooter(ctx, height, options.profile || {}, textValue(options.brand, 'Repite'), colors);
+  let y = frame ? top + Math.max(0, Math.floor((room - content) / 2)) : top;
+  for (const block of blocks) { block.draw(y); y += block.height; }
+  footer(ctx, format === 'story' ? height - 90 : height, options.profile || {}, options.brand, colors);
   const promise = encodeCanvas(canvas);
   const prepared = { promise, width: canvas.width, height: canvas.height, blob: null, file: null };
   preparedImages.set(canvas, prepared);
@@ -630,13 +616,13 @@ export async function renderShareCard(canvas, options = {}) {
 }
 
 function encodeCanvas(canvas) {
-  const failure = () => new Error('No se pudo crear el PNG. Vuelve a elegir una foto local y prueba de nuevo.');
+  const failure = () => new Error('No se pudo crear la imagen. Elige otra vez la foto y prueba de nuevo.');
   if (typeof canvas.convertToBlob === 'function') {
     return canvas.convertToBlob({ type: 'image/png' }).catch(() => { throw failure(); });
   }
   return new Promise((resolve, reject) => {
     if (typeof canvas.toBlob !== 'function') {
-      reject(new Error('Tu navegador no permite exportar PNG. Prueba a actualizarlo.'));
+      reject(new Error('Tu navegador no permite guardar imágenes. Prueba a actualizarlo.'));
       return;
     }
     try {
@@ -680,10 +666,10 @@ export async function downloadCanvas(canvas, filename = 'repite-entrenamiento.pn
 
 export async function copyCanvas(canvas) {
   if (!globalThis.navigator?.clipboard?.write || !globalThis.ClipboardItem) {
-    throw new Error('Este navegador no permite copiar imágenes. Usa Compartir o Descargar PNG.');
+    throw new Error('Este navegador no permite copiar imágenes. Usa Compartir o Guardar.');
   }
   if (typeof ClipboardItem.supports === 'function' && !ClipboardItem.supports('image/png')) {
-    throw new Error('Este navegador no permite copiar PNG. Usa Compartir o Descargar PNG.');
+    throw new Error('Este navegador no permite copiar imágenes. Usa Compartir o Guardar.');
   }
   try {
     // Passing the promise immediately preserves Safari's user activation.
@@ -691,7 +677,7 @@ export async function copyCanvas(canvas) {
     await navigator.clipboard.write([item]);
   } catch (error) {
     if (error?.message?.startsWith('No se pudo crear')) throw error;
-    throw new Error('No se pudo copiar la imagen. Pulsa Copiar de nuevo, o usa Compartir o Descargar PNG.');
+    throw new Error('No se pudo copiar la imagen. Prueba otra vez, o usa Compartir.');
   }
 }
 
@@ -716,7 +702,7 @@ export async function shareCanvas(canvas, filename = 'repite-entrenamiento.png')
     } catch (error) {
       // Cancellation must never unexpectedly trigger a download.
       if (error?.name === 'AbortError') throw error;
-      throw new Error('No se pudo abrir Compartir. Pulsa el botón de nuevo o usa Descargar PNG.');
+      throw new Error('No se pudo abrir Compartir. Prueba otra vez o usa Descargar.');
     }
   }
   await downloadCanvas(canvas, filename);

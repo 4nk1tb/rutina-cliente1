@@ -1,0 +1,11 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "repite-aviso",
+  "main": "worker.js",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  // The app this relay answers to. Change it if you publish Repite at another address.
+  "vars": { "ORIGIN": "https://4nk1tb.github.io" },
+  "durable_objects": { "bindings": [{ "name": "PHONES", "class_name": "Phone" }] },
+  "exports": { "Phone": { "type": "durable-object", "storage": "sqlite" } }
+}

@@ -1,89 +1,47 @@
-/* The first-visit choice inherits Repite's palette and controls. */
-.guide-dialog { width: min(620px, calc(100% - 32px)); max-height: min(780px, calc(100dvh - 32px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px))); margin: auto; padding: 28px; border-radius: 22px; }
-.guide-dialog[open] { display: flex; flex-direction: column; }
-.guide-header { display: flex; flex-shrink: 0; align-items: flex-start; justify-content: space-between; gap: 16px; }
-.guide-header h2 { font-size: 27px; line-height: 1.2; letter-spacing: -.025em; text-wrap: balance; }
-.guide-header #guide-description { margin-top: 12px; font-size: 13px; line-height: 1.7; }
-.guide-header .icon-btn { flex-shrink: 0; margin: -6px -8px 0 0; }
-.guide-progress { display: flex; flex-shrink: 0; align-items: center; justify-content: space-between; gap: 16px; margin: 17px 0 20px; color: var(--muted); font-size: 12px; }
-.guide-dots { display: flex; gap: 6px; }
-.guide-dots > span { width: 16px; height: 3px; border-radius: 2px; background: var(--line); }
-.guide-dots > span.active { background: var(--accent); }
-.guide-dots > span.visited { background: var(--accent); opacity: .55; }
-.guide-body { min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 0 2px 22px; }
-.guide-footer { display: flex; flex-shrink: 0; align-items: center; justify-content: space-between; gap: 10px; margin-top: 0; padding-top: 17px; border-top: 1px solid var(--line-soft); }
-.guide-footer .btn { min-height: 46px; }
-.guide-footer .button-row { margin: 0; }
-.guide-choices { display: grid; gap: 12px; margin-top: 22px; }
-.guide-choice { display: flex; align-items: center; gap: 15px; width: 100%; min-height: 94px; padding: 17px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface-raised); color: var(--text); text-align: left; transition: border-color var(--feedback) ease, transform var(--press) var(--ease-out); }
-.guide-choice-icon { color: var(--accent); flex-shrink: 0; }
-.guide-choice-icon .icon { width: 25px; height: 25px; }
-.guide-choice-copy { display: grid; gap: 4px; min-width: 0; }
-.guide-choice-copy > span:not(.guide-choice-meta) { color: var(--muted); font-size: 13px; line-height: 1.6; font-weight: 400; }
-.guide-choice > .icon { margin-left: auto; flex-shrink: 0; }
-.guide-choice-title { font-size: 16px; font-weight: 600; }
-.guide-choice-meta { color: var(--muted); font-size: 12px; line-height: 1.6; }
-.guide-choice:active { transform: scale(.98); }
-.guide-step-name { color: var(--muted); font-size: 12px; }
-.settings-guide { display: flex; align-items: center; justify-content: space-between; gap: 18px 24px; margin: 0 0 26px; padding: 19px 0; border-block: 1px solid var(--line-soft); }
-.settings-guide h2 { margin-bottom: 5px; font-size: 18px; }
-.settings-guide .button-row { margin: 0; flex-shrink: 0; }
-@media (hover: hover) and (pointer: fine) { .guide-choice:hover { border-color: var(--accent); } }
-@media (max-width: 600px) {
-  .guide-dialog { padding: 22px 20px; }
-  .guide-header h2 { font-size: 24px; }
-  .guide-progress { gap: 8px; }
-  .guide-dots { gap: 4px; }
-  .guide-dots > span { width: 12px; }
-  .guide-footer { display: grid; grid-template-columns: 1fr 1fr; }
-  .guide-footer .btn { padding-inline: 11px; }
-  .guide-footer .guide-skip { grid-column: 1 / -1; }
-  .settings-guide { flex-direction: column; align-items: flex-start; }
-  .settings-guide .button-row { width: 100%; }
-  .settings-guide .btn { flex: 1; }
-}
-@media (prefers-reduced-motion: reduce) { .guide-choice { transition: none; } .guide-choice:active { transform: none; } }
+/* The guide: a small sheet to choose from, then a card that points at the real screens. */
+.guide-dialog:not(.guide-tour)::backdrop { background: var(--veil); }
+.guide-dialog[open]:not(.guide-tour) { display: flex; flex-direction: column; }
+.guide-dialog:not(.guide-tour) { padding-top: 26px; }
+.guide-header { flex-shrink: 0; margin-bottom: 0; }
+.guide-header #guide-description { margin-top: 9px; font-size: 14px; }
+.guide-body { min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+.guide-choices { display: grid; gap: 10px; margin: 20px 0 2px; }
+.guide-notice { margin: 18px 0 -4px; }
+.guide-notice .icon { width: 17px; height: 17px; margin-top: -3px; }
+.guide-choice { display: grid; grid-template-columns: 46px minmax(0, 1fr) 20px; align-items: center; gap: 14px; width: 100%; padding: 16px; border: 1px solid var(--line); border-radius: var(--r-card); background: var(--lift); box-shadow: inset 0 1px 0 var(--shine); text-align: left; transition: transform var(--tap) var(--spring), border-color var(--quick) var(--glide); }
+.guide-choice:active { transform: scale(.985); }
+.guide-choice-icon { display: grid; place-items: center; width: 46px; height: 46px; border-radius: 50%; background: var(--accent-soft); color: var(--accent-text); }
+.guide-choice-icon .icon { width: 23px; height: 23px; }
+.guide-choice-copy { display: grid; gap: 2px; min-width: 0; color: var(--ink-2); font-size: 13px; line-height: 1.5; }
+.guide-choice-title { color: var(--ink); font-size: 16px; font-weight: 700; letter-spacing: -.02em; }
+.guide-choice-meta { color: var(--accent-text); font-weight: 600; }
+.guide-choice > .icon { color: var(--ink-3); }
+
+.guide-dialog.guide-tour { position: fixed; inset: 0; z-index: 1100; width: 100%; height: 100dvh; max-width: none; max-height: none; margin: 0; padding: 0; overflow: hidden; border: 0; border-radius: 0; background: transparent; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; pointer-events: none; transition: none; }
+/* The veil is the shadow of the light itself, so the hole keeps its round corners while it travels. */
+.tour-spotlight { position: absolute; border: 2px solid var(--accent); border-radius: 24px; box-shadow: 0 0 0 5px var(--accent-soft), 0 0 34px rgb(243 203 129 / 24%), 0 0 0 300vmax rgb(4 5 4 / 66%); pointer-events: none; }
+.tour-shade { position: absolute; pointer-events: none; }
+.guide-tour:has(.tour-spotlight[hidden]) .tour-shade { background: rgb(4 5 4 / 66%); }
+.tour-card { position: absolute; display: flex; flex-direction: column; gap: 12px; padding: 18px; overflow-y: auto; overscroll-behavior: contain; border: 1px solid var(--line-strong); border-radius: 28px; background: var(--solid); box-shadow: inset 0 1px 0 var(--shine), var(--shadow-float); pointer-events: auto; }
+.tour-card .guide-header { position: relative; min-height: 0; flex-shrink: 1; overflow: hidden auto; }
+.tour-card .guide-header > div { width: 100%; }
+.tour-card .guide-header h2 { font-size: 21px; line-height: 1.25; }
+.guide-progress { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-shrink: 0; }
+.guide-progress .caption { font-size: 12px; font-weight: 600; }
+.guide-dots { display: flex; gap: 4px; }
+.guide-dots > span { width: 6px; height: 6px; border-radius: 3px; background: var(--line-strong); transition: width var(--move) var(--spring), background-color var(--quick) var(--glide); }
+.guide-dots > span.active { width: 18px; background: var(--accent); }
+.guide-dots > span.visited { background: var(--accent); opacity: .5; }
+.tour-card .guide-footer { position: static; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); flex-shrink: 0; margin: 2px 0 0; padding: 0; background: none; }
+.tour-card .guide-footer .btn { order: 0; width: 100%; min-height: 46px !important; padding: 10px 14px; font-size: 14px; }
+.tour-card .guide-footer .guide-skip { min-height: 38px !important; margin-bottom: -8px; font-size: 13px; }
+.tour-card .guide-footer .guide-skip:nth-child(3) { grid-column: 1 / -1; }
+
+@media (hover: hover) and (pointer: fine) { .guide-choice:hover { border-color: var(--line-strong); } }
 @media (max-height: 650px) {
-  .guide-dialog { padding: 18px 16px; }
-  .guide-header h2 { font-size: 21px; }
-  .guide-header #guide-description { margin-top: 8px; font-size: 12px; line-height: 1.5; }
-  .guide-progress { margin: 12px 0; }
-  .guide-body { padding-bottom: 14px; }
-  .guide-footer { gap: 6px; padding-top: 10px; }
-  .guide-footer .btn { min-height: 44px; }
+  .tour-card { gap: 9px; padding: 14px 16px; }
+  .tour-card .guide-header h2 { font-size: 19px; }
+  .guide-header #guide-description { margin-top: 6px; font-size: 13px; line-height: 1.5; }
 }
 :root[data-input="keyboard"] .guide-choice { transition: none; }
-
-/* The tour points at the real interface; its shade allows exploration. */
-.guide-dialog.guide-tour { position: fixed; inset: 0; width: 100%; height: 100dvh; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; overflow: hidden; pointer-events: none; z-index: 1100; transform: none; transition: none; }
-.guide-dialog.guide-tour[open] { display: block; opacity: 1; }
-.tour-shade { position: absolute; background: rgb(7 9 6 / 65%); pointer-events: none; }
-.tour-spotlight { position: absolute; border: 2px solid var(--accent); border-radius: 12px; pointer-events: none; }
-.tour-card { position: absolute; display: flex; flex-direction: column; gap: 12px; padding: 20px; border: 1px solid var(--line); border-radius: 16px; background: var(--surface); color: var(--text); overflow-y: auto; overscroll-behavior: contain; pointer-events: auto; }
-.tour-card .guide-header { position: relative; gap: 0; margin-bottom: 0; min-height: 0; flex-shrink: 1; overflow-y: auto; overflow-x: hidden; }
-.tour-card .guide-header > div { width: 100%; }
-.tour-card .guide-header > .icon-btn { position: absolute; top: 0; right: 0; margin: 0; }
-.tour-card .guide-header h2 { padding-right: 44px; font-size: 21px; line-height: 1.25; text-wrap: balance; }
-.tour-card .guide-header #guide-description { margin-top: 10px; font-size: 13px; line-height: 1.65; }
-.tour-card .guide-progress { gap: 12px; margin: 0; font-size: 11px; }
-.tour-card .guide-progress .caption { font-size: 11px; }
-.tour-card .guide-dots > span { width: 10px; }
-.tour-card .guide-footer { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; padding-top: 12px; }
-.tour-card .guide-footer .btn { width: auto; min-height: 44px; padding-inline: 12px; font-size: 12px; }
-.tour-card .guide-footer .guide-skip { margin-left: auto; }
-@media (max-width: 600px) {
-  .tour-card { padding: 18px; }
-  .tour-card .guide-header h2 { font-size: 20px; }
-  .tour-card .guide-progress { gap: 8px; }
-  .tour-card .guide-dots { gap: 3px; }
-  .tour-card .guide-dots > span { width: 8px; }
-  .tour-card .guide-footer { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
-  .tour-card .guide-footer .guide-skip { margin-left: 0; grid-column: auto; }
-  .tour-card .guide-footer .guide-skip:nth-child(3) { grid-column: 1 / -1; }
-}
-@media (max-height: 650px) {
-  .tour-card { gap: 10px; padding: 14px 16px; }
-  .tour-card .guide-header h2 { font-size: 19px; }
-  .tour-card .guide-header #guide-description { margin-top: 8px; font-size: 12px; line-height: 1.5; }
-  .tour-card .guide-footer { padding-top: 8px; }
-}
+@media (prefers-reduced-motion: reduce) { .guide-choice, .guide-dots > span { transition: none; } .guide-choice:active { transform: none; } }
