@@ -137,6 +137,7 @@ a { color: var(--accent-text); text-underline-offset: 3px; }
 svg { display: block; max-width: 100%; }
 img, canvas { display: block; max-width: 100%; }
 h1, h2, h3, p { margin: 0; }
+p, small { text-wrap: pretty; } /* No word left alone on the last line. */
 h1, h2, h3, strong { font-weight: 700; }
 em { font-family: var(--display); font-style: italic; font-weight: 500; font-variant-numeric: lining-nums; letter-spacing: -.012em; color: var(--accent-text); }
 [hidden] { display: none !important; }
