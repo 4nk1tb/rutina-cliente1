@@ -127,7 +127,6 @@ function setup({ missingTarget = false, replacementFocus = false, focusDuringSte
     onRestore: () => { calls.push('restore'); return replacementFocus ? replacement : null; },
     onComplete: () => calls.push('complete'),
     onChooseRoutine: () => calls.push('routine'),
-    onTrain: () => calls.push('train'),
     notice,
   });
   return {
@@ -301,11 +300,12 @@ test('desktop steps retain centered target alignment', () => {
   } finally { app.restore(); }
 });
 
-test('completion preserves the current section and invokes its destination exactly once', () => {
+test('both guides end where training starts, exactly once, and never go back to where they were opened', () => {
   const app = setup();
   try {
     app.guide.open('simple');
     for (let step = 1; step < 4; step++) app.click('next');
+    assert.match(app.dialog.innerHTML, /data-guide-action="complete">Ir a entrenar</);
     app.click('complete');
     app.guide.close();
     assert.equal(app.status(), 'completed');
@@ -313,9 +313,9 @@ test('completion preserves the current section and invokes its destination exact
     assert.ok(!app.calls.includes('restore'));
     app.guide.open('detailed');
     for (let step = 1; step < 7; step++) app.click('next');
-    app.click('train');
+    app.click('complete');
     assert.equal(app.status(), 'completed');
-    assert.equal(app.calls.filter(call => call === 'train').length, 1);
+    assert.equal(app.calls.filter(call => call === 'complete').length, 2);
     assert.ok(!app.calls.includes('restore'));
   } finally { app.restore(); }
 });
@@ -327,10 +327,9 @@ test('someone new can swap the plan at the end of the guide instead of training 
     assert.doesNotMatch(app.dialog.innerHTML, /Elegir otro plan/, 'only once the plan has been seen');
     for (let step = 1; step < 4; step++) app.click('next');
     assert.match(app.dialog.innerHTML, /Elegir otro plan/);
-    assert.doesNotMatch(app.dialog.innerHTML, /Ir a entrenar/);
     app.click('routine');
     assert.equal(app.status(), 'completed');
-    assert.deepEqual(app.calls.filter(call => ['routine', 'complete', 'train', 'restore'].includes(call)), ['routine']);
+    assert.deepEqual(app.calls.filter(call => ['routine', 'complete', 'restore'].includes(call)), ['routine']);
   } finally { app.restore(); }
 });
 
@@ -340,9 +339,22 @@ test('the first sheet can carry a notice, such as installing the app before writ
   try {
     app.guide.open();
     assert.match(app.dialog.innerHTML, /guide-install[\s\S]*Tutorial rápido/, 'before the two ways to start');
+    assert.match(app.dialog.innerHTML, /btn secondary" data-guide-action="skip">Seguir en Safari</, 'going on without installing is not the advice');
     app.click('choose', 'simple');
     assert.doesNotMatch(app.dialog.innerHTML, /guide-install/);
     assert.equal(shown, 1);
+  } finally { app.restore(); }
+});
+
+test('the first sheet says what the app does and its main button goes straight in', () => {
+  const app = setup();
+  try {
+    app.guide.open();
+    assert.match(app.dialog.innerHTML, /Entrena\. Anota\. <em>Repite\.<\/em>/);
+    assert.match(app.dialog.innerHTML, /btn primary" data-guide-action="skip">Empezar</);
+    app.click('skip');
+    assert.equal(app.status(), 'skipped');
+    assert.equal(app.dialog.open, false);
   } finally { app.restore(); }
 });
 

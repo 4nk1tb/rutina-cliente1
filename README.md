@@ -28,7 +28,7 @@ En cada publicación cambia el nombre de `CACHE_NAME` en `sw.js` y, si añades u
 
 1. Abre la dirección en Safari.
 2. Pulsa **Compartir** (en iOS 26 suele estar dentro del botón de los tres puntos) y elige **Añadir a pantalla de inicio**.
-3. Ábrela desde el icono nuevo. Los entrenamientos se guardan en esa app, no en Safari: si ya tenías datos en Safari, usa antes **Perfil → Guardar una copia** y ábrela después en la app instalada con **Abrir un archivo**.
+3. Ábrela desde el icono nuevo. Los entrenamientos se guardan en esa app, no en Safari: si ya tenías datos en Safari, usa antes **Perfil → Guardar una copia** y ábrela después en la app instalada con **Abrir un archivo**. Safari, además, borra lo que guarda una página si se usa siete días sin abrirla; a la app instalada no le ocurre.
 
 ## Entrenar
 
@@ -36,11 +36,11 @@ La primera visita ofrece **Tutorial rápido** (4 pasos), **Guía detallada** (7 
 
 La barra de abajo tiene siempre el siguiente paso en dorado: empezar, marcar la serie que toca, descansar o terminar. Lo hecho se ve en verde.
 
-1. Elige el día (la app propone el que toca) y pulsa **Empezar entrenamiento**.
+1. Elige el día (la app propone el que toca) y pulsa **Empezar entrenamiento**. En **Rutina → Editar día** se elige su día de la semana, o ninguno.
 2. Cada serie viene con el peso y las repeticiones de la última vez. Cámbialos si hace falta y marca la serie. Se admite 0 kg para ejercicios sin carga.
 3. El descanso empieza solo. Puedes añadir 30 segundos o saltarlo. La siguiente serie copia el peso y las repeticiones que acabas de hacer, salvo lo que ya hayas escrito tú.
 4. **Terminar entrenamiento** enseña el resumen antes de guardar: duración, series, peso movido y récords. Solo cuentan las series marcadas.
-5. Queda en **Historial**. Desde ahí puedes compartirlo como tarjeta, imagen sin fondo o sobre una foto tuya, en tres formatos y dos tonos. En el iPhone, el menú del sistema también la guarda en Fotos.
+5. Queda en **Historial**. Desde ahí puedes compartirlo como tarjeta, imagen sin fondo o sobre una foto tuya, en tres formatos y dos tonos (**Cambiar el diseño**). En el iPhone, el menú del sistema también la guarda en Fotos.
 
 ## El aviso al acabar el descanso
 

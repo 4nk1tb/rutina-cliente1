@@ -84,7 +84,7 @@ export function positionTour({ viewport, target, cardHeight = 280, cardWidth = 3
 }
 
 /** A presentation-only tour. The host owns navigation and all training state. */
-export function createOnboarding({ dialog, icon = () => '', onStart, onStep, onRestore, onComplete, onChooseRoutine, onTrain, notice }) {
+export function createOnboarding({ dialog, icon = () => '', onStart, onStep, onRestore, onComplete, onChooseRoutine, notice }) {
   const document = dialog.ownerDocument;
   const window = document.defaultView || globalThis;
   const motion = createMotion(dialog);
@@ -232,11 +232,12 @@ export function createOnboarding({ dialog, icon = () => '', onStart, onStep, onR
     mode = null;
     index = 0;
     target = null;
-    dialog.innerHTML = header('¿Cómo quieres <em>empezar?</em>', 'Te enseñamos la app sobre la propia app. Puedes repetirlo cuando quieras en Perfil.', true) + `
-      ${notice?.() || ''}<div class="guide-body guide-choices">
+    const install = notice?.() || '';
+    dialog.innerHTML = header('Entrena. Anota. <em>Repite.</em>', 'Tu plan ya está listo. El botón dorado siempre te dice qué toca.', true) + `
+      ${install}<div class="guide-body guide-choices">
         <button type="button" class="guide-choice" data-guide-action="choose" data-guide-mode="simple"><span class="guide-choice-icon">${glyph('clock')}</span><span class="guide-choice-copy"><strong class="guide-choice-title">Tutorial rápido</strong><span class="guide-choice-meta">4 pasos · 1 minuto</span><span>Lo justo para empezar hoy.</span></span>${glyph('arrow')}</button>
         <button type="button" class="guide-choice" data-guide-action="choose" data-guide-mode="detailed"><span class="guide-choice-icon">${glyph('list')}</span><span class="guide-choice-copy"><strong class="guide-choice-title">Guía detallada</strong><span class="guide-choice-meta">7 pasos · 2 minutos</span><span>Todo lo que puedes hacer, con tus ajustes y tus copias.</span></span>${glyph('arrow')}</button>
-      </div><div class="dialog-footer guide-footer"><button type="button" class="btn secondary" data-guide-action="skip">Entrar sin guía</button></div>`;
+      </div><div class="dialog-footer guide-footer"><button type="button" class="btn ${install ? 'secondary' : 'primary'}" data-guide-action="skip">${install ? 'Seguir en Safari' : 'Empezar'}</button></div>`;
     switchDialog(false);
     if (animate) motion.content(find('.guide-body'));
     focusTitle();
@@ -256,9 +257,8 @@ export function createOnboarding({ dialog, icon = () => '', onStart, onStep, onR
     alignTarget();
     const progress = `<div class="guide-progress"><p class="caption">${mode === 'simple' ? 'Tutorial rápido' : 'Guía detallada'} · Paso ${index + 1} de ${route.length}${step.name ? ` <span class="guide-step-name">· ${escapeHTML(step.name)}</span>` : ''}</p><div class="guide-dots" aria-hidden="true">${route.map((_, dot) => `<span class="${dot === index ? 'active' : dot < index ? 'visited' : ''}"></span>`).join('')}</div></div>`;
     dialog.innerHTML = `<div class="tour-shade" data-side="top" aria-hidden="true"></div><div class="tour-shade" data-side="bottom" aria-hidden="true"></div><div class="tour-shade" data-side="left" aria-hidden="true"></div><div class="tour-shade" data-side="right" aria-hidden="true"></div><div class="tour-spotlight" aria-hidden="true"></div><section class="tour-card" aria-labelledby="guide-title" aria-describedby="guide-description">${progress}${header(escapeHTML(step.title || 'Conoce este apartado'), step.description || 'Aquí encontrarás los controles de esta sección. Puedes seguir con la guía o explorar la app.')}
-      <div class="dialog-footer guide-footer"><button type="button" class="btn secondary" data-guide-action="back">${glyph('back')} Atrás</button><button type="button" class="btn primary" data-guide-action="${last ? 'complete' : 'next'}">${last ? 'Entendido' : `Siguiente ${glyph('arrow')}`}</button>${!last ? '<button type="button" class="btn subtle guide-skip" data-guide-action="skip">Omitir guía</button>'
-        : step.offerPlan && onChooseRoutine ? '<button type="button" class="btn subtle guide-skip" data-guide-action="routine">Elegir otro plan</button>'
-        : onTrain ? '<button type="button" class="btn subtle guide-skip" data-guide-action="train">Ir a entrenar</button>' : ''}</div></section>`;
+      <div class="dialog-footer guide-footer"><button type="button" class="btn secondary" data-guide-action="back">${glyph('back')} Atrás</button><button type="button" class="btn primary" data-guide-action="${last ? 'complete' : 'next'}">${last ? 'Ir a entrenar' : `Siguiente ${glyph('arrow')}`}</button>${!last ? '<button type="button" class="btn subtle guide-skip" data-guide-action="skip">Omitir guía</button>'
+        : step.offerPlan && onChooseRoutine ? '<button type="button" class="btn subtle guide-skip" data-guide-action="routine">Elegir otro plan</button>' : ''}</div></section>`;
     if (!dialog.open || !dialog.classList.contains('guide-tour')) switchDialog(true);
     position();
     focusTitle();
@@ -330,7 +330,6 @@ export function createOnboarding({ dialog, icon = () => '', onStart, onStep, onR
       case 'next': if (phase === 'tour' && index < ROUTES[mode].length - 1) { index += 1; renderStep(); } break;
       case 'complete': finish('completed', { restore: false, focus: false }); onComplete?.(); break;
       case 'routine': finish('completed', { restore: false, focus: false }); onChooseRoutine?.(); break;
-      case 'train': finish('completed', { restore: false, focus: false }); onTrain?.(); break;
       case 'close':
       case 'skip': close(); break;
     }

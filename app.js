@@ -1,5 +1,5 @@
 import { defaultRoutineData } from './default-routine.js';
-import { loadState, saveState, localDate, normalizeRoutine, getExerciseHistory, summarizeSession, marksBefore, createExport, importData, clearHistory, createDraftSets, suggestNextSet, markSetEdited, compareExerciseProgress, getPreviousExercise, estimateRM } from './data.js';
+import { loadState, saveState, localDate, normalizeRoutine, getExerciseHistory, summarizeSession, marksBefore, createExport, importData, clearHistory, createDraftSets, suggestNextSet, markSetEdited, compareExerciseProgress, compareSoFar, getPreviousExercise, estimateRM } from './data.js';
 import { ROUTINE_TEMPLATES } from './routine-templates.js';
 import { renderShareCard, saveCanvas, downloadCanvas, copyCanvas, shareCanvas, isAppleMobile } from './share.js';
 import { createMotion } from './motion.js';
@@ -9,7 +9,7 @@ import { createDock } from './dock.js';
 import { createChart, sparkline } from './chart.js';
 import { createOnboarding } from './onboarding.js';
 import { shouldShowOnboarding } from './onboarding-state.js';
-import { WEEK_HINTS, currentExercise, dayParts, dayTab, effortText, estimateMinutes, goalText, isRestDay, nextSet, plannedSets, plural, repsText, restShort, restText, sentence, suggestDay, trainableExercises, upcoming, weekdayOf } from './plan.js';
+import { WEEK_HINTS, currentExercise, dayParts, dayTab, effortText, estimateMinutes, goalText, isRestDay, joinDay, nextSet, placeInWeek, plannedSets, plural, repsText, restShort, restText, sentence, splitDay, suggestDay, trainableExercises, upcoming, weekdayName, weekdayOf } from './plan.js';
 import { $, $$, dateLabel, durationLabel, esc, icon, inField, kilos, muscleLabels, num, setText, timeLabel, typed, uid } from './ui.js';
 
 const TITLE = document.title;
@@ -161,6 +161,16 @@ function setFold(details, open) {
   if (open) { openFolds.add(id); delete details.dataset.folding; details.open = true; motion.accordion(body, true); }
   else { openFolds.delete(id); details.dataset.folding = ''; motion.accordion(body, false, () => { if ('folding' in details.dataset) { details.open = false; delete details.dataset.folding; } }); }
   if (open && id === 'days') motion.pill($('.day-pill'), $('.day-tab.active'), 'day', true);
+  if (open && id === 'share-look') for (const name of SHARE_LOOK) segment(`share-${name}`, true);
+  if (open) revealFold(details);
+}
+/** What a fold opens inside a sheet would stay behind its buttons: the sheet scrolls until it can be seen. */
+function revealFold(details) {
+  const dialog = details.closest('dialog');
+  if (!dialog) return;
+  const box = dialog.getBoundingClientRect(), tallest = parseFloat(getComputedStyle(dialog).maxHeight) || box.height, header = $('.dialog-header', dialog).getBoundingClientRect().bottom - box.top;
+  const height = $('summary', details).offsetHeight + $('.fold-inner', details).scrollHeight, floor = box.bottom - $('.dialog-footer', dialog).offsetHeight - 6;
+  if (details.getBoundingClientRect().top - Math.max(0, tallest - box.height) + height > floor) motion.follow(details, Math.max(box.bottom - tallest + header + 6, floor - height), dialog);
 }
 const emptyState = (symbol, title, description, button = '') => `<div class="empty-state"><div class="empty-icon">${icon(symbol)}</div><h2>${title}</h2><p>${description}</p>${button}</div>`;
 
@@ -168,16 +178,21 @@ const emptyState = (symbol, title, description, button = '') => `<div class="emp
 
 function currentDay() { return state.routine.days[state.selectedDay] || state.routine.days[0]; }
 function isCurrentActive() { return Boolean(state.activeSession) && state.activeSession.dayIndex === state.selectedDay; }
-function todaySession(day) {
-  const today = localDate();
-  return state.sessions.filter(session => session.title === day.title && localDate(new Date(session.finishedAt)) === today).at(-1) || null;
+/** The last workout saved from this day of the plan, from one date on and for so many days. */
+function savedFrom(day, date, span) {
+  const from = new Date(date), to = new Date(date);
+  from.setHours(0, 0, 0, 0); to.setHours(0, 0, 0, 0); to.setDate(to.getDate() + span);
+  return state.sessions.filter(session => { const at = new Date(session.finishedAt); return session.title === day.title && at >= from && at < to; }).at(-1) || null;
 }
+/** The workout that answers for a day: the one of its week if it has a weekday, today's if it does not. */
+function savedSession(day, shift = weekShift) { return weekdayOf(day.title) === null ? savedFrom(day, new Date(), 1) : savedFrom(day, weekDate(0, shift), 7); }
+const isFromToday = session => localDate(new Date(session.finishedAt)) === localDate();
 const isUnfinished = day => !day.exercises.length && !/descanso|libre|recupera/i.test(day.title);
-/** live · done (saved today) · ready · rest (nothing to register, on purpose) · empty (nothing yet) */
+/** live · done (saved, see savedSession) · ready · rest (nothing to register, on purpose) · empty (nothing yet) */
 function dayMode(day) {
   if (isCurrentActive()) return 'live';
   if (isRestDay(day)) return isUnfinished(day) ? 'empty' : 'rest';
-  return todaySession(day) ? 'done' : 'ready';
+  return savedSession(day) ? 'done' : 'ready';
 }
 /** A session decides first; then what was chosen by hand today; then the plan. */
 function dayForNow(manual = true) {
@@ -187,32 +202,28 @@ function dayForNow(manual = true) {
     try { const saved = JSON.parse(localStorage.getItem(DAY_KEY)); if (saved?.date === localDate() && days[saved.index]) return saved.index; } catch {}
   }
   const suggestion = suggestDay(state.routine, state.sessions);
-  const done = suggestion.dated ? -1 : days.findIndex(day => todaySession(day));
+  const done = suggestion.dated ? -1 : days.findIndex(day => savedSession(day));
   return done >= 0 ? done : suggestion.index;
 }
 function rememberDay(index) {
   try { if (index === null) localStorage.removeItem(DAY_KEY); else localStorage.setItem(DAY_KEY, JSON.stringify({ date: localDate(), index })); } catch {}
 }
-const isDated = () => state.routine.days.every(day => weekdayOf(day.title) !== null);
-function weekDate(weekday) {
+const isDated = () => state.routine.days.some(day => weekdayOf(day.title) !== null);
+function weekDate(weekday, shift = weekShift) {
   const date = new Date();
   date.setHours(12, 0, 0, 0);
-  date.setDate(date.getDate() - (date.getDay() + 6) % 7 + weekday + weekShift * 7);
+  date.setDate(date.getDate() - (date.getDay() + 6) % 7 + weekday + shift * 7);
   return date;
 }
 function dayDate(day) { const weekday = weekdayOf(day.title); return weekday === null ? null : weekDate(weekday); }
-function doneThatWeek(day) {
-  const from = weekDate(0).setHours(0, 0, 0, 0), to = from + 7 * 86400000;
-  return state.sessions.some(session => session.title === day.title && new Date(session.finishedAt) >= from && new Date(session.finishedAt) < to);
-}
 function dayTabs() {
   const dated = isDated(), today = localDate(), next = suggestDay(state.routine, state.sessions).index;
   return `<div class="day-tabs ${dated ? '' : 'named'}" role="group" aria-label="Días de tu plan"><span class="day-pill" aria-hidden="true"></span>${state.routine.days.map((day, index) => {
-    const active = index === state.selectedDay, live = state.activeSession?.dayIndex === index, trained = !isRestDay(day) && doneThatWeek(day);
-    const date = dated ? weekDate(weekdayOf(day.title)) : null, isToday = dated ? localDate(date) === today : index === next;
+    const active = index === state.selectedDay, live = state.activeSession?.dayIndex === index, trained = !isRestDay(day) && Boolean(savedFrom(day, weekDate(0), 7));
+    const date = dayDate(day), isToday = date ? localDate(date) === today : !dated && index === next;
     const mark = live ? 'En marcha' : trained ? 'Hecho' : isRestDay(day) ? 'Descanso' : plural(trainableExercises(day).length, 'ejercicio', 'ejercicios');
     const spoken = `${date ? dateLabel(date.toISOString(), { weekday: 'long', month: 'long' }) : ''} ${dayParts(day.title).name}, ${mark.toLowerCase()}`;
-    return `<button class="day-tab ${active ? 'active' : ''} ${isToday ? 'today' : ''} ${trained ? 'trained' : ''} ${live ? 'live' : ''}" data-action="select-day" data-day="${index}" aria-pressed="${active}" aria-label="${esc(spoken.trim())}"><span class="day-abbr">${esc(dayTab(day.title))}</span><span class="day-label">${dated ? trained && !live ? icon('check') : date.getDate() : mark}</span></button>`;
+    return `<button class="day-tab ${active ? 'active' : ''} ${isToday ? 'today' : ''} ${trained ? 'trained' : ''} ${live ? 'live' : ''}" data-action="select-day" data-day="${index}" aria-pressed="${active}" aria-label="${esc(spoken.trim())}"><span class="day-abbr">${esc(dayTab(day.title))}</span><span class="day-label">${dated ? trained && !live ? icon('check') : date ? date.getDate() : '·' : mark}</span></button>`;
   }).join('')}</div>`;
 }
 function selectDay(index, shift = weekShift) {
@@ -243,14 +254,14 @@ function nextText() {
 // ---- Entrenar: the page ----
 
 function dayEyebrow(day, mode) {
-  if (mode === 'done') return 'Hecho hoy';
+  if (mode === 'done') { const session = savedSession(day); return isFromToday(session) ? 'Hecho hoy' : `Hecho el ${new Date(session.finishedAt).toLocaleDateString('es-ES', { weekday: 'long' })}`; }
   const date = dayDate(day);
   if (!date) return suggestDay(state.routine, state.sessions).index === state.selectedDay ? 'Siguiente en tu plan' : 'Otro día de tu plan';
   const key = localDate(date), tomorrow = new Date(); tomorrow.setDate(tomorrow.getDate() + 1);
   return `${key === localDate() ? 'Hoy, ' : key === localDate(tomorrow) ? 'Mañana, ' : ''}${dateLabel(date.toISOString(), { weekday: 'long', month: 'long' })}`;
 }
 function planPage(day, mode) {
-  const session = mode === 'done' ? todaySession(day) : null, date = dayDate(day);
+  const session = mode === 'done' ? savedSession(day) : null, date = dayDate(day);
   const isToday = date ? localDate(date) === localDate() : false;
   let head, body;
   if (mode === 'rest') {
@@ -328,19 +339,20 @@ function cardLook(exercise, mode, session, number) {
     status: complete ? icon('check') : number,
     meta: complete ? `${plural(done.length, 'serie', 'series')} · mejor ${setText(bestOf(done))}`
       : mode === 'live' ? `${done.length} de ${plural(entry?.sets.length || 0, 'serie', 'series')}`
-      : mode === 'done' ? 'Hoy no lo has hecho' : `${plural(exercise.sets, 'serie', 'series')} · ${esc(repsText(exercise.reps))}`,
+      : mode === 'done' ? 'Sin hacer' : `${plural(exercise.sets, 'serie', 'series')} · ${esc(repsText(exercise.reps))}`,
   };
 }
 const restSeconds = exercise => Math.round((exercise.timer || 1.5) * 60);
 function goals(exercise, live) {
-  const effort = effortText(exercise.rir), short = effort.replace(/ repetici(ón|ones)/, '');
-  return `<ul class="exercise-goal">${live && exercise.reps ? `<li>${esc(repsText(exercise.reps))}</li>` : ''}${effort ? `<li><button data-action="glossary" aria-label="${esc(sentence(live ? short : effort))}. ¿Qué significa?">${esc(sentence(live ? short : effort))} ${icon('help')}</button></li>` : ''}${live ? '' : `<li>Descanso ${restText(restSeconds(exercise))}</li>`}</ul>`;
+  // One sentence for both: «Deja 2 sin hacer» alone, above three sets, reads as two sets.
+  const effort = effortText(exercise.rir), reps = live && exercise.reps ? repsText(exercise.reps) : '', goal = reps && effort ? `${reps}, ${effort.replace(/ repetici(ón|ones)/, '')}` : sentence(effort);
+  return `<ul class="exercise-goal">${goal ? `<li><button data-action="glossary" aria-label="${esc(goal)}. ¿Qué significa?">${esc(goal)} ${icon('help')}</button></li>` : reps ? `<li>${esc(reps)}</li>` : ''}${live ? '' : `<li>Descanso ${restText(restSeconds(exercise))}</li>`}</ul>`;
 }
 const noteHTML = exercise => exercise.note ? `<p class="exercise-note">${icon('note')}<span>${esc(exercise.note)}</span></p>` : '';
 function planBody(exercise, mode, session) {
   const today = mode === 'done' ? doneSets(entryOf(session, exercise)) : [], previous = today.length ? today : lastExercise(exercise)?.sets || [];
   const rows = previous.length ? previous.map(setText) : Array.from({ length: exercise.sets }, () => repsText(exercise.reps));
-  return `${goals(exercise, false)}<p class="previous-set">${today.length ? 'Lo que has hecho hoy' : previous.length ? 'Lo que hiciste la última vez' : 'Lo que toca'}${exercise.weightMode === 'perDumbbell' && previous.length ? ' · kg por mancuerna' : ''}</p><div class="set-table plain">${rows.map((text, index) => `<div class="set-row"><span>Serie ${index + 1}</span><b>${esc(text)}</b></div>`).join('')}</div>${noteHTML(exercise)}`;
+  return `${goals(exercise, false)}<p class="previous-set">${today.length ? isFromToday(session) ? 'Lo que has hecho hoy' : 'Lo que hiciste ese día' : previous.length ? 'Lo que hiciste la última vez' : 'Lo que toca'}${exercise.weightMode === 'perDumbbell' && previous.length ? ' · kg por mancuerna' : ''}</p><div class="set-table plain">${rows.map((text, index) => `<div class="set-row"><span>Serie ${index + 1}</span><b>${esc(text)}</b></div>`).join('')}</div>${noteHTML(exercise)}`;
 }
 function liveBody(exercise, index) {
   const session = state.activeSession, entry = entryOf(session, exercise);
@@ -352,13 +364,13 @@ function liveBody(exercise, index) {
       <label class="set-input"><span class="sr-only">Peso (${weightUnit(exercise)}) de la serie ${at + 1} de ${esc(exercise.name)}</span><input type="text" inputmode="decimal" autocomplete="off" maxlength="8" placeholder="kg" value="${inField(set.weight)}" data-field="weight"></label>
       <label class="set-input"><span class="sr-only">Repeticiones de la serie ${at + 1} de ${esc(exercise.name)}</span><input type="text" inputmode="numeric" autocomplete="off" maxlength="4" placeholder="${esc(exercise.reps || 'reps')}" value="${inField(set.reps)}" data-field="reps"></label>
       <button class="set-complete" data-action="complete-set" aria-label="${set.done ? 'Desmarcar' : 'Completar'} serie ${at + 1} de ${esc(exercise.name)}" aria-pressed="${set.done}">${icon('check')}</button></div>`).join('')}</div>
-    <div class="set-footer"><div class="stepper" role="group" aria-label="Series de ${esc(exercise.name)}"><button class="mini-btn" data-action="remove-set" aria-label="Quitar la última serie" ${entry.sets.length < 2 ? 'disabled' : ''}>${icon('minus')}</button><span>${plural(entry.sets.length, 'serie', 'series')}</span><button class="mini-btn" data-action="add-set" aria-label="Añadir una serie">${icon('plus')}</button></div><button class="mini-btn" data-action="manual-rest">${icon('clock')} Descansar ${timeLabel(restSeconds(exercise))}</button></div>
-    <div class="exercise-facts">${facts(exercise, entry)}</div>${noteHTML(exercise)}`;
+    <div class="exercise-facts">${facts(exercise, entry)}</div>
+    <div class="set-footer"><div class="stepper" role="group" aria-label="Series de ${esc(exercise.name)}"><button class="mini-btn" data-action="remove-set" aria-label="Quitar la última serie" ${entry.sets.length < 2 ? 'disabled' : ''}>${icon('minus')}</button><span>${plural(entry.sets.length, 'serie', 'series')}</span><button class="mini-btn" data-action="add-set" aria-label="Añadir una serie">${icon('plus')}</button></div><button class="mini-btn" data-action="manual-rest">${icon('clock')} Descansar ${timeLabel(restSeconds(exercise))}</button></div>${noteHTML(exercise)}`;
 }
 function facts(exercise, entry) {
   if (!doneSets(entry).length) return '';
   const record = recordOf(state.activeSession, sessionSummary(state.activeSession), entry);
-  return comparisonHTML(compareExerciseProgress(entry, lastExercise(exercise)), 'training-comparison') + (record ? `<span class="record-tag live-record">${icon('trophy')} ${recordText(record)}</span>` : '');
+  return comparisonHTML(compareSoFar(entry, lastExercise(exercise)), 'training-comparison') + (record ? `<span class="record-tag live-record">${icon('trophy')} ${recordText(record)}</span>` : '');
 }
 function comparisonTitle({ kind, delta }, when) {
   const more = delta > 0 ? 'más' : 'menos', size = Math.abs(delta);
@@ -601,8 +613,9 @@ function dockModel() {
   if (mode === 'live') return liveDock(session);
   if (mode === 'ready') return { key: 'start', state: 'start', action: { name: 'start-session', text: 'Empezar entrenamiento', icon: 'play' } };
   if (mode === 'empty') return { key: 'empty', state: 'start', action: { name: 'fill-day', text: 'Añadir ejercicios', icon: 'plus', data: { day: state.selectedDay } } };
-  const next = upcoming(state.routine, state.selectedDay);
-  return next && { key: `next-day/${next.index}`, state: 'away', label: next.when, value: shortName(state.routine.days[next.index].title), action: { name: 'select-day', text: 'Ver', data: { day: next.index, ahead: next.offset } } };
+  const { days } = state.routine, now = suggestDay(state.routine, state.sessions), waiting = now.today && now.index !== state.selectedDay && !isRestDay(days[now.index]) && !savedSession(days[now.index], 0);
+  const next = waiting ? { index: now.index, offset: 0, when: 'Hoy' } : upcoming(state.routine, state.selectedDay);
+  return next && { key: `next-day/${next.index}`, state: 'away', label: next.when, value: shortName(days[next.index].title), action: { name: 'select-day', text: 'Ver', data: { day: next.index, ahead: now.dated ? next.offset : 0 } } };
 }
 function liveDock(session) {
   const next = nextSet(session, openExercise);
@@ -612,7 +625,7 @@ function liveDock(session) {
   const missing = missingField(set), label = `${restOver ? 'Te toca · s' : 'S'}erie ${setIndex + 1} de ${exercise.sets.length}`;
   return {
     key: `set/${exercise.exerciseId}/${setIndex}/${missing || 'done'}`, state: 'next', label,
-    value: missing === 'weight' ? '¿Cuánto peso?' : missing ? '¿Cuántas repeticiones?' : setText(set),
+    value: missing === 'weight' ? '¿Cuánto peso?' : missing ? '¿Cuántas reps?' : setText(set),
     tap: { name: 'dock-edit', data: { ...target, field: missing || 'weight' } },
     action: missing ? { name: 'dock-edit', text: 'Anotar', data: { ...target, field: missing } } : { name: 'dock-done', text: 'Hecha', icon: 'check', data: target },
   };
@@ -670,7 +683,7 @@ function leaveSession() {
 function glossary() {
   showDialog({
     title: '¿Qué <em>significa?</em>',
-    body: `<dl class="glossary"><dt>Dejar repeticiones sin hacer</dt><dd>Para cuando notes que aún podrías hacer ese número de repeticiones más. En los planes de gimnasio se llama RIR.</dd><dt>Fuerza máxima</dt><dd>El peso que podrías levantar una sola vez, calculado con tus series. No hace falta que lo pruebes. También se llama 1RM.</dd><dt>Peso movido</dt><dd>Todo el peso que has levantado: peso por repeticiones, sumando cada serie. Con dos mancuernas cuentan las dos.</dd></dl><p class="caption">La fuerza máxima usa la fórmula de Epley con series de 1 a 12 repeticiones.</p>`,
+    body: `<dl class="glossary"><dt>Dejar repeticiones sin hacer</dt><dd>Termina la serie cuando todavía podrías hacer ese número de repeticiones más. En los planes de gimnasio se llama RIR.</dd><dt>Fuerza máxima</dt><dd>El peso que podrías levantar una sola vez, calculado con tus series. No hace falta que lo pruebes. También se llama 1RM.</dd><dt>Peso movido</dt><dd>Todo el peso que has levantado: peso por repeticiones, sumando cada serie. Con dos mancuernas cuentan las dos.</dd></dl><p class="caption">La fuerza máxima usa la fórmula de Epley con series de 1 a 12 repeticiones.</p>`,
     cancel: 'Entendido',
   });
 }
@@ -727,7 +740,7 @@ function weekPanel(source) {
   const trained = new Set(source.sessions.map(session => localDate(new Date(session.finishedAt)))), today = localDate();
   const days = Array.from({ length: 7 }, (_, i) => { const date = new Date(); date.setHours(12, 0, 0, 0); date.setDate(date.getDate() - 6 + i); return date; });
   const count = days.filter(date => trained.has(localDate(date))).length, spoken = `${reviewState ? 'Ha' : 'Has'} entrenado ${plural(count, 'día', 'días')} de los últimos 7`;
-  return `<section class="panel week-panel"><div class="panel-heading"><h2 class="section-title">Últimos 7 días</h2><span class="caption">${count === 1 ? '1 entrenado' : `${count} entrenados`}</span></div>
+  return `<section class="panel week-panel"><div class="panel-heading"><h2 class="section-title">Últimos 7 días</h2><span class="caption">${plural(count, 'día entrenado', 'días entrenados')}</span></div>
     <div class="week-strip" role="img" aria-label="${spoken}">${days.map(date => { const key = localDate(date), done = trained.has(key); return `<span class="week-day ${done ? 'trained' : ''} ${key === today ? 'today' : ''}"><span>${date.toLocaleDateString('es-ES', { weekday: 'narrow' })}</span><b>${done ? icon('check') : date.getDate()}</b></span>`; }).join('')}</div>
     ${reviewState || !source.sessions.length ? '' : `<button class="btn secondary small wide" data-action="share-week">${icon('share')} Compartir mi semana</button>`}</section>`;
 }
@@ -764,7 +777,7 @@ const METRICS = {
 };
 function renderExercise(group) {
   const rms = group.records.map(record => record.estimatedRM).filter(Number.isFinite), comparison = group.records.length > 1 ? groupComparison(group) : null;
-  $('#progress-page').innerHTML = `${reviewBanner()}<button class="btn small back-button" data-action="progress-back">${icon('back')} Todos los ejercicios</button>${pageHead(esc(group.name), `Lo ${reviewState ? 'ha' : 'has'} hecho ${times(group.records.length)}.`)}
+  $('#progress-page').innerHTML = `<div class="detail-head"><span class="session-glass" aria-hidden="true"></span><button class="btn small back-button" data-action="progress-back">${icon('back')} Todos los ejercicios</button></div>${reviewBanner()}${pageHead(esc(group.name), `Lo ${reviewState ? 'ha' : 'has'} hecho ${times(group.records.length)}.`)}
     <div class="dashboard-grid"><div class="metric-card">${stat('Mejor peso', kilos(Math.max(...group.records.map(record => record.weight))), weightUnit(group))}</div><div class="metric-card">${stat('Fuerza máxima', rms.length ? num(Math.max(...rms)) : '—', rms.length ? weightUnit(group) : '')}</div></div>
     ${comparisonHTML(comparison, 'detail-comparison', 'la vez anterior')}
     <section class="chart-panel">${segmented('chart-metric', 'Qué quieres ver', 'chart-metric', Object.entries(METRICS).map(([key, { label }]) => [key, label]), chartMetric)}
@@ -781,7 +794,7 @@ function renderExercise(group) {
   drawChart(group);
   segment('chart-metric');
 }
-const shortDate = date => dateLabel(date, date.slice(0, 4) === localDate().slice(0, 4) ? {} : { year: 'numeric' });
+const shortDate = date => dateLabel(date, date.slice(0, 4) === localDate().slice(0, 4) ? {} : { year: 'numeric' }).replaceAll(' ', '\u00a0');
 function drawChart(group = getExerciseHistory(progressSource()).find(item => item.id === selectedExercise)) {
   if (!group || !chart) return;
   const cutoff = chartRange === 'all' ? -Infinity : Date.now() - Number(chartRange) * 86400000;
@@ -792,12 +805,11 @@ function drawChart(group = getExerciseHistory(progressSource()).find(item => ite
   $('#chart-empty').hidden = shown;
   $('#chart-empty').textContent = records.length ? metric.empty : 'No hay entrenamientos en estas fechas.';
   $('#chart-about').textContent = metric.about;
-  const change = valid.length > 1 && from > 0 ? Math.round((to - from) / from * 1000) / 10 : null, badge = $('#chart-change');
-  badge.hidden = change === null;
-  if (change !== null) {
-    badge.textContent = change ? `${change > 0 ? '+' : '−'}${num(Math.abs(change))} %` : 'Igual';
+  const size = chartMetric === 'weight' ? kilos(Math.abs(to - from)) : num(Math.abs(to - from), chartMetric === 'volume' ? 0 : 1), change = size === '0' ? 0 : to - from, badge = $('#chart-change');
+  badge.hidden = valid.length < 2;
+  if (!badge.hidden) {
+    badge.textContent = change ? `${change > 0 ? '+' : '−'}${size} kg desde el ${shortDate(valid[0].date)}` : `Igual que el ${shortDate(valid[0].date)}`;
     badge.className = `badge ${change > 0 ? 'done' : 'plain'}`;
-    badge.setAttribute('aria-label', change ? `${num(Math.abs(change))} por ciento ${change > 0 ? 'más' : 'menos'} que el ${shortDate(valid[0].date)}` : `Igual que el ${shortDate(valid[0].date)}`);
   }
   $('#chart-rows').innerHTML = [...records].reverse().map(record => `<tr><td>${esc(shortDate(record.date))}</td><td>${kilos(record.weight)}</td><td>${record.reps ?? '—'}</td><td>${Number.isFinite(record.volume) ? num(record.volume, 0) : '—'}</td><td>${Number.isFinite(record.estimatedRM) ? num(record.estimatedRM) : '—'}</td></tr>`).join('');
 }
@@ -904,17 +916,21 @@ function renameRoutine() {
 }
 function dayEditor(index = null) {
   if (!canEdit()) return;
-  const { days } = state.routine, adding = index === null;
+  const { days } = state.routine, adding = index === null, week = [0, 1, 2, 3, 4, 5, 6], was = adding ? days.length : index;
+  const before = adding ? { weekday: isDated() ? week.find(weekday => !days.some(day => weekdayOf(day.title) === weekday)) ?? null : null, name: '' } : splitDay(days[index].title);
   showDialog({
     title: adding ? 'Un día <em>más</em>' : 'Editar <em>este día</em>',
-    body: `<div class="form-stack"><label class="field">Nombre del día<input id="day-name" maxlength="100" value="${esc(adding ? '' : days[index].title)}" placeholder="Lunes • Pecho y espalda" enterkeyhint="done"></label><p class="caption">Si empieza por un día de la semana, la app lo abrirá sola ese día.</p>${adding ? '' : placeField('day-place', days.length, index)}</div>${formError}${!adding && days.length > 1 ? row('delete-day', 'trash', 'Quitar este día', '', { data: `data-day="${index}"`, look: 'danger', end: '' }) : ''}`,
+    body: `<div class="form-stack"><label class="field">Día de la semana<select id="day-week"><option value="">Sin día fijo</option>${choices(week, before.weekday, weekdayName)}</select></label><label class="field">Nombre<input id="day-name" maxlength="100" value="${esc(before.name)}" placeholder="Pecho y espalda" enterkeyhint="done"></label><p class="caption">Si tiene un día de la semana, la app lo abre sola ese día.</p>${adding ? '' : placeField('day-place', days.length, index)}</div>${formError}${!adding && days.length > 1 ? row('delete-day', 'trash', 'Quitar este día', '', { data: `data-day="${index}"`, look: 'danger', end: '' }) : ''}`,
     confirm: adding ? 'Añadir día' : 'Guardar',
     action: () => {
-      const title = $('#day-name').value.trim();
-      if (!title) { fail('Escribe un nombre para el día.', '#day-name'); return; }
+      const picked = $('#day-week').value, weekday = picked === '' ? null : Number(picked), name = $('#day-name').value.trim();
+      const same = !adding && weekday === before.weekday && name === before.name; // Then the title stays letter by letter: the history knows the day by it.
+      if (!name && !same) { fail('Escribe un nombre para el día.', '#day-name'); return; }
       if (adding && days.length >= LIMITS.days) { fail(`Tu plan puede tener hasta ${LIMITS.days} días.`); return; }
-      const at = adding ? days.length : Number($('#day-place')?.value ?? index);
-      if (!commit(s => { if (adding) s.routine.days.push({ title, exercises: [] }); else { s.routine.days[index].title = title; move(s.routine.days, index, at); } })) return;
+      const title = same ? days[index].title : joinDay(weekday, name), place = Number($('#day-place')?.value ?? was);
+      // A new weekday takes the day to its place in the week, unless the place has been chosen by hand.
+      const at = weekday !== null && (adding || weekday !== before.weekday) && place === was ? placeInWeek(days.filter((_, i) => i !== index), weekday) : place;
+      if (!commit(s => { const list = s.routine.days; if (adding) list.push({ title, exercises: [] }); else list[index].title = title; move(list, was, at); })) return;
       forgetRoutineFolds(); openFolds.add(`routine-${at}`);
       closeDialog(); planChanged();
     },
@@ -978,6 +994,7 @@ function usePlan(routine, message) {
   forgetRoutineFolds();
   closeDialog();
   planChanged();
+  if (!state.sessions.length && state.routine.days.some(day => !isRestDay(day))) navigate('train'); // Someone new sees where it starts.
   toast(message);
 }
 function replaceRoutine(routine) {
@@ -1002,7 +1019,7 @@ function previewTemplate(id, days) {
     label: `${template.name} · ${option.label}`, title: 'Así queda <em>tu semana.</em>',
     body: option.routine.days.map(day => `<section class="session-detail-exercise"><h3>${esc(day.title)}</h3><p class="caption">${day.exercises.map(exercise => esc(exercise.name)).join(' · ')}</p></section>`).join(''),
     confirm: 'Usar este plan', cancel: '', extra: '<button class="btn subtle" data-action="routine-templates">Ver otros</button>',
-    action: () => usePlan(option.routine, 'Plan listo. Puedes cambiar lo que quieras.'),
+    action: () => usePlan(option.routine, 'Plan listo.'),
   });
 }
 
@@ -1010,13 +1027,13 @@ function previewTemplate(id, days) {
 
 function renderSettings() {
   const { displayName, handle } = state.profile, theme = document.documentElement.dataset.theme, { device } = alarm.status();
-  $('#settings-page').innerHTML = `${pageHead('A tu <em>manera.</em>')}
+  $('#settings-page').innerHTML = `${pageHead('Tu <em>perfil.</em>')}
     ${storageRecovery?.raw ? `<div class="info-box"><p>Hay una copia de tus datos que no se pudo abrir. Guárdala: puede servir para recuperarlos.</p><button class="btn secondary small" data-action="export-recovery">Guardar la copia</button></div>` : ''}
     <div class="settings-grid">
     <section class="settings-panel"><form id="profile-form"><div class="profile-top"><span class="avatar" id="avatar" aria-hidden="true">${displayName ? esc(initials(displayName)) : icon('user')}</span><label class="field">Tu nombre<input name="displayName" autocomplete="nickname" maxlength="80" placeholder="Cómo te llamas" value="${esc(displayName)}" enterkeyhint="done"></label></div><label class="field">Tu @usuario<input name="handle" autocapitalize="none" autocomplete="off" spellcheck="false" maxlength="60" placeholder="@tuusuario" value="${esc(handle)}" enterkeyhint="done"></label><p class="caption">Sale en las imágenes que compartes. Se guarda solo.</p><button type="submit" hidden></button></form></section>
     ${restPanel()}
     <section class="settings-panel"><h2>Aspecto</h2>${segmented('theme-choice', 'Aspecto', 'theme', [['dark', 'Oscuro', 'moon'], ['light', 'Claro', 'sun']], theme)}</section>
-    ${device.ios && !device.installed ? `<section class="settings-panel"><h2>Ponla en tu pantalla de inicio</h2><p class="caption">En Safari, pulsa Compartir ${icon('share')} (si no lo ves, está en ${icon('more')}) y elige «Añadir a pantalla de inicio». Se abre como una app más y funciona sin conexión.${state.sessions.length ? ' Guarda antes una copia: la app nueva empieza vacía y ahí podrás abrirla.' : ''}</p></section>` : ''}
+    ${device.ios && !device.installed ? `<section class="settings-panel"><h2>Ponla en tu pantalla de inicio</h2><p class="caption">En Safari, pulsa Compartir ${icon('share')} (si no lo ves, está en ${icon('more')}) y elige «Añadir a pantalla de inicio». Se abre como una app más y funciona sin conexión.</p><p class="caption">Además, tus datos están más seguros: Safari puede borrar los de una página que llevas siete días sin abrir.${state.sessions.length ? ' Guarda antes una copia: la app nueva empieza vacía y ahí podrás abrirla.' : ''}</p></section>` : ''}
     <section class="settings-panel"><h2>Ayuda</h2>${row('open-guide', 'play', 'Tutorial rápido', '4 pasos', { data: 'data-guide-mode="simple"' })}${row('open-guide', 'book', 'Guía detallada', '7 pasos', { data: 'data-guide-mode="detailed"' })}${row('glossary', 'help', '¿Qué significa?', 'Las palabras del gimnasio, explicadas')}</section>
     <section class="settings-panel full"><h2>Tus datos</h2><p class="caption">Están solo en este móvil. Guarda una copia de vez en cuando y antes de cambiar de teléfono.</p>${row('export', 'download', 'Guardar una copia', 'Rutina, historial y perfil', { data: 'data-kind="backup"' })}${row('import', 'upload', 'Abrir un archivo', 'Una copia tuya, o un plan o un historial que te envíen')}${row('export', 'list', 'Enviar mi rutina', 'Días, ejercicios y descansos', { data: 'data-kind="routine"' })}${row('export', 'share', 'Enviar mi historial', 'Para tu entrenador o un amigo', { data: 'data-kind="progress"' })}${row('clear-history', 'trash', 'Borrar mi historial', 'Tu rutina y tu perfil se quedan', { look: 'danger' })}</section></div>`;
   segment('theme-choice');
@@ -1026,7 +1043,7 @@ function restPanel() {
   return `<section class="settings-panel" id="rest-panel"><h2>Al acabar el descanso</h2>
     ${notice.offered ? switchRow('push', 'Notificación', describePush(notice, status.device), notice.on, { disabled: !notice.supported || notice.permission === 'denied' }) : ''}
     ${switchRow('sound', 'Sonido', text.sound, enabled && can.soundInApp, { disabled: !can.soundInApp })}
-    <div class="switch-group" ${enabled ? '' : 'hidden'}>${switchRow('awake', 'Pantalla encendida mientras descansas', text.awake, keepAwake && can.keepScreenOn, { disabled: !can.keepScreenOn })}${notice.on ? '' : switchRow('locked', 'Sonar con el móvil bloqueado', text.locked, mode === 'locked')}</div>
+    <div class="switch-group" ${enabled ? '' : 'hidden'}>${switchRow('awake', 'Dejar la pantalla encendida', text.awake, keepAwake && can.keepScreenOn, { disabled: !can.keepScreenOn })}${notice.on ? '' : switchRow('locked', 'Sonar con el móvil bloqueado', text.locked, mode === 'locked')}</div>
     <button class="btn secondary small wide" data-action="test-sound" ${enabled && can.soundInApp ? '' : 'hidden'}>${icon('bell')} Probar el sonido</button>${text.note && !notice.offered ? `<p class="caption">${esc(text.note)}</p>` : ''}</section>`;
 }
 async function changePush(input) {
@@ -1079,7 +1096,7 @@ async function sendFile(text, name) {
   const url = URL.createObjectURL(file), link = document.createElement('a');
   link.href = url; link.download = name;
   document.body.append(link); link.click(); link.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  setTimeout(() => URL.revokeObjectURL(url), 60000); // iOS asks before downloading.
   toast('Archivo guardado en tus descargas.');
 }
 function exportData(kind) {
@@ -1116,6 +1133,7 @@ const SHARE = {
   format: ['Formato', [['sticker', 'Pegatina'], ['story', 'Historia'], ['square', 'Cuadrada']]],
   theme: ['Color', [['dark', ''], ['light', '']]],
 };
+const SHARE_LOOK = ['style', 'format', 'theme'];
 const TONES = { card: ['Oscura', 'Clara'], transparent: ['Texto claro', 'Texto oscuro'] };
 const choiceOf = (name, value) => SHARE[name][1].find(option => option[0] === value)?.[0] || SHARE[name][1][0][0];
 function openShare(session, type = 'session') {
@@ -1124,9 +1142,11 @@ function openShare(session, type = 'session') {
   try { last = JSON.parse(localStorage.getItem(SHARE_KEY)) || {}; } catch {}
   share = { session, type, style: last.style === 'photo' ? 'card' : choiceOf('style', last.style), format: choiceOf('format', last.format), theme: choiceOf('theme', last.theme), photo: null };
   $('#share-photo').value = '';
-  $('#share-controls').innerHTML = `${Object.entries(SHARE).map(([name, [label, options]]) => segmented(`share-${name}`, label, 'share-option', options, share[name])).join('')}
+  openFolds.delete('share-look');
+  const group = name => segmented(`share-${name}`, SHARE[name][0], 'share-option', SHARE[name][1], share[name]);
+  $('#share-controls').innerHTML = `${group('type')}${fold('share-look', 'layers', 'Cambiar el diseño', '', `${SHARE_LOOK.map(group).join('')}
     <p class="caption" id="share-photo-note" hidden>La foto no sale de tu móvil. <button class="text-btn" data-action="share-photo">Elegir otra</button></p>
-    <label class="field">Tu @usuario<input id="share-handle" type="text" maxlength="60" placeholder="@tuusuario" autocapitalize="none" autocomplete="off" spellcheck="false" enterkeyhint="done" value="${esc(state.profile.handle || '')}"></label>`;
+    <label class="field">Tu @usuario<input id="share-handle" type="text" maxlength="60" placeholder="@tuusuario" autocapitalize="none" autocomplete="off" spellcheck="false" enterkeyhint="done" value="${esc(state.profile.handle || '')}"></label>`)}`;
   $('#share-file-download').hidden = true;
   if (sheet.open) closeDialog();
   shareSheet.showModal();
@@ -1134,7 +1154,7 @@ function openShare(session, type = 'session') {
   motion.sheetIn(shareSheet);
   motion.words($('#share-title'));
   updateShare();
-  for (const name of Object.keys(SHARE)) segment(`share-${name}`, true);
+  segment('share-type', true);
 }
 function shareOption(button) {
   const name = button.parentElement.id.replace('share-', ''), { value } = button.dataset;
@@ -1182,8 +1202,8 @@ const numberOf = (button, name) => Number(button.dataset[name]);
 const cardIndex = element => Number(element.closest('.exercise-card').dataset.exerciseIndex);
 const ACTIONS = {
   'select-day': button => {
-    const ahead = Number(button.dataset.ahead) || 0;
-    selectDay(numberOf(button, 'day'), ahead ? Number((new Date().getDay() + 6) % 7 + ahead > 6) : weekShift);
+    const { ahead } = button.dataset;
+    selectDay(numberOf(button, 'day'), ahead ? Number((new Date().getDay() + 6) % 7 + Number(ahead) > 6) : weekShift);
   },
   'start-session': startSession,
   'resume-session': () => { if (!state.activeSession) return; if (route !== 'train') navigate('train'); else if (!isCurrentActive()) selectDay(state.activeSession.dayIndex, 0); else if (openExercise) motion.follow(cardAt(indexOf(openExercise)), $('.session-head').offsetHeight + 12); },
@@ -1422,9 +1442,8 @@ function showTourStep(key) {
 const onboarding = createOnboarding({
   dialog: $('#guide-dialog'), icon,
   onStart: captureTourView, onStep: showTourStep, onRestore: restoreTourView,
-  onComplete: () => { tourSnapshot = null; focusHeading(); },
+  onComplete: () => { openExercise = null; navigateFromGuide('train'); },
   onChooseRoutine: () => { navigateFromGuide('routine'); if (!state.activeSession) chooseTemplate(); },
-  onTrain: () => navigateFromGuide('train'),
   // On the iPhone the installed app keeps its own data, so this has to be said before anything is written down.
   notice: () => { const { ios, installed } = alarm.status().device; return ios && !installed ? `<p class="info-box guide-notice"><b>Primero, ponla en tu pantalla de inicio.</b> Pulsa Compartir ${icon('share')} (si no lo ves, está en ${icon('more')}) y elige «Añadir a pantalla de inicio». Después ábrela desde ahí: tus entrenamientos se guardan en esa app, no en Safari.</p>` : ''; },
 });
@@ -1435,6 +1454,8 @@ for (const element of $$('[data-icon]')) element.innerHTML = icon(element.datase
 for (const id of ['dialog-close', 'share-close']) $(`#${id}`).innerHTML = icon('close');
 setTheme(document.documentElement.dataset.theme === 'light' ? 'light' : 'dark', false);
 motion.keyboard();
+document.addEventListener('touchstart', () => {}, { passive: true }); // Without a listener iOS does not show which button is being pressed.
+if (state.sessions.length) navigator.storage?.persist?.().catch(() => {}); // Asks the phone not to clear them when it runs out of room.
 state.selectedDay = dayForNow();
 if (state.activeSession?.restEndsAt) {
   restTotal = Math.max(restTotal, Math.ceil((new Date(state.activeSession.restEndsAt) - Date.now()) / 1000));

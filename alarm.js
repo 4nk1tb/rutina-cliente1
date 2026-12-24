@@ -523,11 +523,11 @@ export function describe({ can, device }) {
   return {
     sound: `Con la app abierta y la pantalla encendida. No pausa tu música.${silent}`,
     awake: can.keepScreenOn
-      ? 'Para que suene aunque dejes el móvil boca abajo. No lo bloquees con el botón lateral.'
+      ? 'Así suena aunque esté boca abajo. No lo bloquees con el botón lateral.'
       : device.ios ? 'Necesita iOS 18.4 o posterior.' : 'Este navegador no puede mantener la pantalla encendida.',
-    locked: 'Solo si entrenas sin música. Al empezar cada descanso se pausa Spotify o Apple Music, y tendrás que darle al play después.',
+    locked: 'Si entrenas sin música. En cada descanso se pausa Spotify o Apple Music, y hay que darle al play.',
     note: device.ios
-      ? 'Con el iPhone bloqueado y música puesta, una web no puede sonar encima. Para eso usa el temporizador del iPhone: «Oye Siri, temporizador de 90 segundos».'
+      ? 'Con música y el iPhone bloqueado no puede sonar. Pídeselo a Siri: «Temporizador de 90 segundos».'
       : '',
   };
 }

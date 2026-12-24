@@ -319,3 +319,57 @@ test('an accordion never opens past its content and tells when it has finished f
   await Promise.resolve(); await Promise.resolve();
   assert.equal(folded, 1);
 });
+
+test('the keyboard lifts a sheet once: more events leave it there, it falls from that height and nothing stays behind', async () => {
+  globalThis.getComputedStyle ??= () => ({ transform: 'none', opacity: '1' });
+  const before = globalThis.innerHeight;
+  globalThis.innerHeight = 800;
+  try {
+    const flags = new Set(), veil = Object.assign(element(), { style: {} });
+    const port = Object.assign(new EventTarget(), { height: 800, offsetTop: 0, scale: 1 });
+    const lift = () => -parseFloat((sheet.style.translate || '').split(' ')[1]) || 0;
+    const sheet = Object.assign(element(), {
+      dataset: {}, style: {}, open: true, close() { this.open = false; }, ownerDocument: { querySelector: () => veil },
+      toggleAttribute: (name, on) => on ? flags.add(name) : flags.delete(name), removeAttribute: name => flags.delete(name),
+      getBoundingClientRect: () => ({ left: 0, top: 300 - lift(), bottom: 800 - lift(), width: 390, height: 500 }),
+    });
+    const motion = createMotion(new Root(), new Media());
+    motion.keyboard({ visualViewport: port, innerHeight: 800, document: Object.assign(new EventTarget(), { querySelectorAll: () => sheet.open ? [sheet] : [] }) });
+    port.height = 400;
+    for (const type of ['resize', 'scroll', 'resize', 'scroll', 'scroll']) {
+      port.dispatchEvent(new Event(type));
+      assert.equal(sheet.style.translate, '0 -400px', type);
+    }
+    assert.match(sheet.style.maxHeight, /378px/);
+    assert.ok(flags.has('data-cramped'));
+
+    motion.sheetOut(sheet);
+    const fall = sheet.animations.at(-1);
+    assert.equal(sheet.open, false, 'the dialog closes at once');
+    assert.equal(fall.frames.at(-1).transform, `translateY(${500 + 400 + 24}px)`, 'far enough to leave the screen from where the keyboard had it');
+    fall.finish();
+    for (let i = 0; i < 4; i++) await Promise.resolve();
+    assert.deepEqual([sheet.style.translate, sheet.style.maxHeight, flags.size], ['', '', 0]);
+
+    // The keyboard went away without a word to the closed sheet: the next one opens at the bottom.
+    Object.assign(sheet, { open: true });
+    Object.assign(sheet.style, { translate: '0 -400px', maxHeight: '378px' });
+    port.height = 800;
+    motion.sheetIn(sheet);
+    assert.deepEqual([sheet.style.translate, sheet.style.maxHeight], ['', '']);
+  } finally { globalThis.innerHeight = before; }
+});
+
+test('the bar of the rest leaves the screen whole: glass that fades can flash on iOS', () => {
+  globalThis.getComputedStyle ??= () => ({ transform: 'none', opacity: '1' });
+  const before = globalThis.innerHeight;
+  globalThis.innerHeight = 800;
+  try {
+    const bar = Object.assign(element(), { dataset: {}, style: { cssText: '' }, hidden: false, getBoundingClientRect: () => ({ left: 12, top: 640, bottom: 710, width: 366, height: 70 }) });
+    createMotion(new Root(), new Media()).sink(bar);
+    const { frames } = bar.animations[0];
+    assert.equal(bar.hidden, true);
+    assert.ok(frames.every(frame => Number(frame.opacity) === 1));
+    assert.ok(Number(frames.at(-1).transform.match(/translate\([^,]+, ?(-?[\d.]+)px/)[1]) > 800 - 640, frames.at(-1).transform);
+  } finally { globalThis.innerHeight = before; }
+});

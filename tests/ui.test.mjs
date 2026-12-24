@@ -19,6 +19,7 @@ test('a saved number goes back to its field as it was typed', () => {
 
 test('weights keep their quarter kilos in the texts', () => {
   assert.equal(kilos(61.25), '61,25');
-  assert.equal(setText({ weight: 62.5, reps: 7 }), '62,5 kg × 7');
-  assert.equal(setText({ weight: 0, reps: 12 }), 'Sin peso × 12');
+  assert.equal(setText({ weight: 62.5, reps: 7 }).replaceAll('\u00a0', ' '), '62,5 kg × 7');
+  assert.equal(setText({ weight: 0, reps: 12 }).replaceAll('\u00a0', ' '), 'Sin peso × 12');
+  assert.doesNotMatch(setText({ weight: 62.5, reps: 7 }), / /, 'a set is never split between two lines');
 });

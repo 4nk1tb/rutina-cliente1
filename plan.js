@@ -31,6 +31,19 @@ export function dayParts(title) {
   return { label, name, focus, group: pieces.slice(0, -1).join(' · ') };
 }
 
+/** The two halves of a title for the editor of the day: its weekday (Monday = 0, or null) and what is trained. */
+export function splitDay(title) {
+  const text = String(title ?? '').trim(), weekday = weekdayOf(text), { label, name } = dayParts(text);
+  return { weekday, name: weekday === null ? text : label ? name : text.replace(/^\p{L}+[\s·:,.–-]*/u, '') };
+}
+export const joinDay = (weekday, name) => weekday === null ? name : `${weekdayName(weekday)} • ${name}`;
+export const weekdayName = weekday => sentence(SPOKEN[weekday]);
+/** Where a weekday belongs in a list of days: before the first one that comes later in the week. */
+export function placeInWeek(days, weekday) {
+  const index = days.findIndex(day => weekdayOf(day.title) > weekday);
+  return index < 0 ? days.length : index;
+}
+
 /** Short name for the day selector: weekday, group or the title itself. */
 export function dayTab(title) {
   const { label, name, group } = dayParts(title);

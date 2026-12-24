@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { WEEK_HINTS, currentExercise, dayParts, dayTab, effortText, estimateMinutes, goalText, isRestDay, nextSet, plannedSets, plural, repsText, restShort, restText, sentence, suggestDay, upcoming, weekdayOf } from '../plan.js';
+import { WEEK_HINTS, currentExercise, dayParts, dayTab, effortText, estimateMinutes, goalText, isRestDay, joinDay, nextSet, placeInWeek, plannedSets, plural, repsText, restShort, restText, sentence, splitDay, suggestDay, upcoming, weekdayOf } from '../plan.js';
 import { defaultRoutineData } from '../default-routine.js';
 import { ROUTINE_TEMPLATES } from '../routine-templates.js';
 
@@ -126,4 +126,27 @@ test('what comes after today names the day and never lands on a rest day', () =>
 test('the hint of every week is free of jargon', () => {
   assert.deepEqual(Object.keys(WEEK_HINTS), ['1', '2', '3', '4', '5', '6']);
   for (const hint of Object.values(WEEK_HINTS)) assert.doesNotMatch(hint, /\b(RIR|RPE|MEV|MRV|deload|rest-pause|drop-?set|1RM)\b/i);
+});
+
+test('the editor splits a day into its weekday and its name, and puts them back letter by letter', () => {
+  for (const { title } of [...defaultRoutineData.days, ...ROUTINE_TEMPLATES.flatMap(template => template.options.flatMap(option => option.routine.days))]) {
+    const { weekday, name } = splitDay(title);
+    assert.ok(name, title);
+    assert.equal(joinDay(weekday, name), title);
+  }
+  assert.deepEqual(splitDay('Miércoles • Torso A · Pecho'), { weekday: 2, name: 'Torso A · Pecho' });
+  assert.deepEqual(splitDay('SABADO pecho'), { weekday: 5, name: 'pecho' });
+  assert.deepEqual(splitDay('Lunes: pierna'), { weekday: 0, name: 'pierna' });
+  assert.deepEqual(splitDay('Día 1 • Pecho'), { weekday: null, name: 'Día 1 • Pecho' }, 'a label that is not a weekday is part of the name');
+  assert.deepEqual(splitDay('Domingo'), { weekday: 6, name: '' });
+  assert.deepEqual(splitDay(undefined), { weekday: null, name: '' });
+  assert.equal(joinDay(null, 'Piscina'), 'Piscina');
+  assert.equal(weekdayOf(joinDay(3, 'Espalda')), 3);
+});
+
+test('a day with a weekday finds its place in the week, and days without one do not get in the way', () => {
+  const { days } = routine('Lunes • A', 'Miércoles • B', 'Viernes • C');
+  assert.deepEqual([0, 1, 2, 3, 6].map(weekday => placeInWeek(days, weekday)), [1, 1, 2, 2, 3]);
+  assert.equal(placeInWeek(routine('Piscina', 'Martes • A').days, 0), 1);
+  assert.equal(placeInWeek([], 4), 0);
 });

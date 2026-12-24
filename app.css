@@ -169,8 +169,8 @@ body[data-ambient="rest"] .glow-gold { opacity: .3; }
 .floor-veil { position: fixed; inset: auto 0 0; z-index: 27; height: calc(var(--nav-bottom) + var(--nav-h) + 26px); pointer-events: none; background: linear-gradient(180deg, transparent, var(--floor) 74%); }
 .status-veil { position: fixed; inset: 0 0 auto; z-index: 12; height: calc(env(safe-area-inset-top, 0px) + 14px); pointer-events: none; background: linear-gradient(180deg, var(--bg) 30%, transparent); opacity: 0; transition: opacity 200ms var(--glide); }
 body[data-scrolled] .status-veil { opacity: 1; }
-/* Installed on the iPhone, the clock is always painted white: the light theme needs a smoked band behind it. */
-@media (display-mode: standalone) { :root[data-theme="light"] .status-veil { opacity: 1; background: linear-gradient(180deg, rgb(48 38 16 / 66%) calc(100% - 14px), transparent); } }
+/* Installed on the iPhone, the clock is always painted white: the light theme needs a smoked band behind it, and nothing to read through it. */
+@media (display-mode: standalone) { :root[data-theme="light"] .status-veil { opacity: 1; background: linear-gradient(180deg, #6e6553 calc(100% - 14px), transparent); } }
 
 /* Glass recipe: translucent fill, 1px edge and a glint along the top. */
 .panel, .exercise-card, .metric-card, .history-card, .exercise-progress-item, .routine-day, .settings-panel, .chart-panel, .plan-card, .empty-state, .rest-card, .fold {
@@ -316,7 +316,8 @@ svg.icon { display: inline-block; width: 20px; height: 20px; vertical-align: mid
 .set-row.is-next .set-complete { border-color: var(--accent); color: var(--accent-text); }
 .set-row.is-done .set-complete { border-color: transparent; background: var(--done-fill); color: var(--done-ink); }
 .set-row.is-done .set-index { color: var(--done); }
-.set-footer { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 12px; }
+.set-footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin-top: 12px; }
+.set-footer > .mini-btn { padding-inline: 12px; white-space: nowrap; }
 .stepper { display: inline-flex; align-items: center; gap: 2px; padding: 3px; border: 1px solid var(--line); border-radius: var(--r-pill); }
 .stepper > span { min-width: 58px; color: var(--ink-2); font-size: 13px; font-weight: 600; text-align: center; font-variant-numeric: tabular-nums; }
 .mini-btn { min-height: 44px; padding: 8px 15px; border-color: var(--line); background: transparent; color: var(--ink-2); font-size: 13px; font-weight: 600; }
@@ -436,7 +437,9 @@ svg.icon { display: inline-block; width: 20px; height: 20px; vertical-align: mid
 .search-field input { width: 100%; height: 48px; padding: 0 16px 0 46px; border: 1px solid var(--line); border-radius: var(--r-pill); background: var(--well); font-size: 16px; font-weight: 550; appearance: none; -webkit-appearance: none; }
 .search-field input:focus { border-color: var(--accent); outline: none; box-shadow: 0 0 0 3px var(--accent-soft); }
 .no-match { padding: 24px 0; text-align: center; }
-.back-button { position: sticky; z-index: 9; top: calc(env(safe-area-inset-top, 0px) + 8px); margin: -4px 0 16px; border-color: var(--line-strong); background: var(--float); -webkit-backdrop-filter: blur(22px) saturate(160%); backdrop-filter: blur(22px) saturate(160%); }
+/* The way back stays in a bar of its own, so nothing passes under the button. The glass shows up when there is something behind. */
+.detail-head { position: sticky; z-index: 9; top: 0; margin: calc((env(safe-area-inset-top, 0px) + 18px) * -1) calc(var(--gutter) * -1) 12px; padding: calc(env(safe-area-inset-top, 0px) + 8px) var(--gutter) 8px; }
+body:not([data-scrolled]) .detail-head > .session-glass { visibility: hidden; }
 .detail-comparison { margin: 14px 4px 0; }
 .chart-panel { margin-top: 14px; padding: 16px; }
 .segmented { position: relative; display: flex; gap: 2px; padding: 4px; border: 1px solid var(--line); border-radius: var(--r-pill); background: var(--well); }
@@ -514,7 +517,7 @@ svg.icon { display: inline-block; width: 20px; height: 20px; vertical-align: mid
 .row-btn.danger b, .row-btn.danger > .icon:first-child { color: var(--danger); }
 .row-btn small { color: var(--ink-2); font-size: 13px; font-weight: 500; line-height: 1.45; }
 .routine-body .button-row { margin: 10px 4px 2px; }
-.routine-body .button-row > .btn { flex: 1; }
+.routine-body .button-row > .btn { flex: 1 1 auto; white-space: nowrap; }
 .add-day { width: 100%; margin-top: 12px; border: 1px dashed var(--line-strong); background: transparent; color: var(--ink-2); }
 .template-options { display: grid; gap: 10px; margin-top: 18px; }
 .template-option { padding: 16px; border: 1px solid var(--line); border-radius: 22px; background: var(--lift); }
@@ -570,13 +573,15 @@ svg.icon { display: inline-block; width: 20px; height: 20px; vertical-align: mid
 .empty-state p { max-width: 36ch; margin: 9px auto 20px; color: var(--ink-2); font-size: 15px; }
 .review-banner { display: grid; justify-items: start; gap: 12px; margin: 0 0 20px; border: 1px solid var(--accent-line); background: var(--accent-soft); }
 
-/* Sheets rise from the thumb and keep their controls in reach. */
-.app-dialog, .share-dialog { width: 100%; max-width: 560px; max-height: calc(100dvh - 22px - env(safe-area-inset-top, 0px)); margin: auto auto 0; padding: 10px 20px calc(18px + env(safe-area-inset-bottom, 0px)); overflow-y: auto; overscroll-behavior: contain; border: 1px solid var(--line-strong); border-bottom: 0; border-radius: var(--r-sheet) var(--r-sheet) 0 0; background: var(--sheet); color: var(--ink); box-shadow: inset 0 1px 0 var(--shine), var(--shadow-float); -webkit-backdrop-filter: blur(34px) saturate(170%); backdrop-filter: blur(34px) saturate(170%); scrollbar-width: none; }
+/* Sheets rise from the thumb and keep their controls in reach. The glass closes at both ends, where the title and the buttons float over the rest. */
+.app-dialog, .share-dialog { width: 100%; max-width: 560px; max-height: calc(100dvh - 22px - env(safe-area-inset-top, 0px)); margin: auto auto 0; padding: 10px 20px calc(18px + env(safe-area-inset-bottom, 0px)); overflow-y: auto; overscroll-behavior: contain; border: 1px solid var(--line-strong); border-bottom: 0; border-radius: var(--r-sheet) var(--r-sheet) 0 0; background: linear-gradient(var(--solid) 96px, transparent 240px), linear-gradient(transparent calc(100% - 260px), var(--solid) calc(100% - 110px)), var(--sheet); color: var(--ink); box-shadow: inset 0 1px 0 var(--shine), var(--shadow-float); -webkit-backdrop-filter: blur(34px) saturate(170%); backdrop-filter: blur(34px) saturate(170%); scrollbar-width: none; }
 .app-dialog::-webkit-scrollbar, .share-dialog::-webkit-scrollbar { display: none; }
 .app-dialog::backdrop, .share-dialog::backdrop { background: var(--veil); }
-.sheet-grabber { position: sticky; z-index: 3; top: -4px; display: grid; place-items: center; height: 26px; margin: -10px -20px 2px; touch-action: none; }
+.sheet-grabber { position: sticky; z-index: 4; top: -10px; display: grid; place-items: center; height: 26px; margin: -10px -20px 2px; background: var(--solid); touch-action: none; }
 .sheet-grabber::after { content: ""; width: 38px; height: 5px; border-radius: 3px; background: var(--line-strong); }
 .dialog-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; margin-bottom: 18px; }
+/* The title and the cross stay while the sheet scrolls under them. */
+:is(.app-dialog, .share-dialog):not(.guide-dialog, [data-cramped]) > .dialog-header { position: sticky; z-index: 3; top: 16px; margin: 0 -20px 8px; padding: 0 20px 10px; background: linear-gradient(var(--solid) calc(100% - 10px), transparent); }
 .dialog-header > div { min-width: 0; }
 .dialog-header .eyebrow:empty { display: none; }
 .dialog-header h2 { font-size: 26px; line-height: 1.14; letter-spacing: -.04em; text-wrap: balance; overflow-wrap: anywhere; }
@@ -620,8 +625,8 @@ dialog[data-cramped] .dialog-footer { position: static; }
 .share-actions #share-status:empty { display: none; }
 
 /* Glass over glass over glass is what makes a phone hot: what lies behind a sheet stops blurring. */
-body:has(dialog[open]:not(.guide-tour)) :is(.dock-glass, .bottom-nav, .session-glass, .back-button) { background: var(--solid); -webkit-backdrop-filter: none; backdrop-filter: none; }
-body[data-typing] :is(.dock, .bottom-nav) { visibility: hidden; }
+body:has(dialog[open]:not(.guide-tour)) :is(.dock-glass, .bottom-nav, .session-glass) { background: var(--solid); -webkit-backdrop-filter: none; backdrop-filter: none; }
+body[data-typing] :is(.dock, .bottom-nav, .floor-veil) { visibility: hidden; }
 
 /* Messages arrive from the top, away from the numbers and the thumb. */
 .toast { position: fixed; z-index: 120; inset: calc(env(safe-area-inset-top, 0px) + 8px) 0 auto; width: fit-content; max-width: min(430px, calc(100% - 28px)); margin: 0 auto; padding: 13px 20px; border: 1px solid var(--line-strong); border-radius: 26px; background: var(--float); color: var(--ink); box-shadow: inset 0 1px 0 var(--shine), var(--shadow-float); -webkit-backdrop-filter: blur(26px) saturate(170%); backdrop-filter: blur(26px) saturate(170%); font-size: 14px; font-weight: 600; line-height: 1.4; text-align: center; text-wrap: balance; visibility: hidden; transform: translateY(calc(-100% - env(safe-area-inset-top, 0px) - 24px)); transition: transform 190ms var(--throw), visibility 0s 190ms; }

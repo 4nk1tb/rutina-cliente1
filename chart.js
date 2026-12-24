@@ -101,7 +101,7 @@ export function createChart(host, { still = () => false, readout = () => {} } = 
     const box = find('.chart-svg').getBoundingClientRect(), x = (event.clientX - box.left) / box.width * model.width;
     return model.points.reduce((best, point, i) => Math.abs(point.x - x) < Math.abs(model.points[best].x - x) ? i : best, 0);
   }
-  const inspect = event => { if (model && (event.pointerType === 'mouse' || event.type === 'pointerdown' || event.pressure > 0)) pick(nearest(event)); };
+  const inspect = event => { if (model && (event.pointerType === 'mouse' || event.type === 'pointerdown' || event.buttons > 0)) pick(nearest(event)); };
   const release = () => { if (model) pick(null); };
   host.addEventListener('pointerdown', inspect);
   host.addEventListener('pointermove', inspect);

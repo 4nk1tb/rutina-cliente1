@@ -9,7 +9,8 @@ export const kilos = value => num(value, 2);
 export const typed = text => { const clean = text.trim().replace(',', '.'); return clean === '' ? null : /^(\d+\.?\d*|\.\d+)$/.test(clean) ? Number(clean) : NaN; };
 /** The number back in its field: with a comma and without dots between the thousands, so that it can be typed over. */
 export const inField = value => String(value ?? '').replace('.', ',');
-export const setText = set => `${set.weight ? `${kilos(set.weight)} kg` : 'Sin peso'} × ${set.reps}`;
+/** «75 kg × 7», with spaces that never break across two lines. */
+export const setText = set => `${set.weight ? `${kilos(set.weight)}\u00a0kg` : 'Sin\u00a0peso'}\u00a0×\u00a0${set.reps}`;
 export const dateLabel = (value, options = {}) => new Date(/^\d{4}-\d{2}-\d{2}$/.test(value) ? `${value}T12:00:00` : value).toLocaleDateString('es-ES', { day: 'numeric', month: 'short', ...options }).replace(/^(\p{L}+), /u, '$1 '); // «jueves 24 de diciembre»
 export const uid = () => globalThis.crypto?.randomUUID?.() || `id-${Date.now()}-${Math.random().toString(36).slice(2)}`;
 export const timeLabel = seconds => `${Math.floor(seconds / 60)}:${String(Math.max(0, Math.floor(seconds % 60))).padStart(2, '0')}`;

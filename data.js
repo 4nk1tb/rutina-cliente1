@@ -476,6 +476,11 @@ export function compareExerciseProgress(exercise, previousExercise) {
   if (current.reps === previous.reps) return { kind: 'weight', delta: current.weight - previous.weight, current, previous };
   return { kind: 'mixed', delta: null, current, previous };
 }
+/** The same in the middle of an exercise: with sets left the best one can still be to come, so only good news is news. */
+export function compareSoFar(exercise, previousExercise) {
+  const verdict = compareExerciseProgress(exercise, previousExercise);
+  return exercise.sets.some(set => !set.done) && (verdict?.delta < 0 || verdict?.kind === 'mixed') ? null : verdict;
+}
 
 export function getPreviousExercise(state, name, mode = 'total', beforeTime = Date.now(), excludeSessionId) {
   if (typeof name !== 'string' || !Array.isArray(state?.sessions)) return null;

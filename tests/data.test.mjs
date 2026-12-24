@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { STORAGE_KEY, MUSCLE_GROUPS, localDate, loadState, saveState, clearHistory, normalizeRoutine, estimateRM, setVolume, createDraftSets, markSetEdited, suggestNextSet, compareExerciseProgress, getPreviousExercise, summarizeSession, marksBefore, getExerciseHistory, createExport, importData } from '../data.js';
+import { STORAGE_KEY, MUSCLE_GROUPS, localDate, loadState, saveState, clearHistory, normalizeRoutine, estimateRM, setVolume, createDraftSets, markSetEdited, suggestNextSet, compareExerciseProgress, compareSoFar, getPreviousExercise, summarizeSession, marksBefore, getExerciseHistory, createExport, importData } from '../data.js';
 
 const routine = { days: [{ title: 'Empuje', exercises: [{ id: 'banca', name: 'Press banca', sets: 3, reps: '6-8', timer: 2 }] }] };
 const fresh = () => loadState(routine, memory()).state;
@@ -580,6 +580,19 @@ test('progress comparisons use the strongest valid completed set and preserve bo
   assert.deepEqual(compareExerciseProgress(current, previous), { kind: 'weight', delta: 5, current: { weight: 30, reps: 10 }, previous: { weight: 25, reps: 10 } });
   assert.equal(compareExerciseProgress({ name: current.name, sets: [{ weight: 20, reps: 10, done: true }] }, previous).delta, -5);
   assert.equal(compareExerciseProgress({ name: current.name, sets: [{ weight: 30, reps: 10, done: false }] }, previous), null);
+});
+
+test('in the middle of an exercise only good news is news, and with every set done it is the whole verdict', () => {
+  const sets = (...list) => ({ name: 'Press banca', sets: list.map(([weight, reps, done = true]) => ({ weight, reps, done })) });
+  const before = sets([30, 10], [30, 9]);
+  assert.equal(compareSoFar(sets([30, 8], [30, 10, false]), before), null, 'the best set can still be to come');
+  assert.equal(compareSoFar(sets([32.5, 8], [30, 10, false]), before), null, 'more weight with fewer repetitions says nothing yet');
+  assert.equal(compareSoFar(sets([30, 11], [30, 10, false]), before).delta, 1);
+  assert.equal(compareSoFar(sets([30, 10], [30, 10, false]), before).kind, 'same');
+  assert.equal(compareSoFar(sets([30, 8], [30, 9]), before).delta, -1);
+  assert.equal(compareSoFar(sets([32.5, 8], [30, 9]), before).kind, 'mixed');
+  assert.equal(compareSoFar(sets([30, 8, false]), before), null);
+  assert.equal(compareSoFar(sets([30, 8], [30, 8, false]), null).kind, 'baseline');
 });
 
 test('equal loads compare repetitions, equal sets are unchanged, and changing both measures stays mixed', () => {

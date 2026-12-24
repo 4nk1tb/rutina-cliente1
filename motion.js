@@ -139,7 +139,7 @@ export function createMotion(root, media = globalThis.matchMedia?.('(prefers-red
   }
   /** Throws the old picture out. It lies above the page, cannot be touched and is always removed.
       `host` is the new element: the old one may no longer be in the document to hold the copy. */
-  function depart(token, { x = 0, y = 0, scale = 1, exit, lead = 0, host = null, inPlace = false }) {
+  function depart(token, { x = 0, y = 0, scale = 1, exit, lead = 0, host = null, inPlace = false, fade = true }) {
     if (!token || still()) return false;
     return Boolean(safely(() => {
       const node = token.copy || token.element, style = node.style, before = style.cssText;
@@ -151,7 +151,7 @@ export function createMotion(root, media = globalThis.matchMedia?.('(prefers-red
       if (token.copy && token.scrolls.length) { const all = node.querySelectorAll('*'); for (const [i, left, top] of token.scrolls) { all[i].scrollLeft = left; all[i].scrollTop = top; } }
       const frames = track(exit, t => ({
         transform: place(token.moved.x + (x - token.moved.x) * push(t), token.moved.y + (y - token.moved.y) * push(t), scale === 1 ? undefined : 1 + (scale - 1) * push(t)),
-        opacity: token.opacity * (1 - clamp((t - .25) / .75, 0, 1)),
+        opacity: fade ? token.opacity * (1 - clamp((t - .25) / .75, 0, 1)) : token.opacity,
       }));
       return play(node, frames, { duration: exit, delay: lead, fill: 'both' }, () => {
         if (token.copy) { node.remove(); return; }
@@ -310,12 +310,13 @@ export function createMotion(root, media = globalThis.matchMedia?.('(prefers-red
       if (text) for (const child of element.children) arrive(child, { y: 10, ms: 190, opacity: .2 });
     });
   }
-  /** Hides a floating piece at once for the app and lets it drop behind the edge it lives on. */
-  function sink(element, distance = 96) {
+  /** Hides a floating piece at once for the app and lets it drop out of the screen, whole: iOS 26 can flash
+      white when glass, or what holds it, changes its opacity. */
+  function sink(element) {
     if (!element || element.hidden) return;
     const token = leave(element);
     element.hidden = true;
-    depart(token, { y: distance, exit: TRAVEL.page.exit, inPlace: true });
+    if (token) depart(token, { y: globalThis.innerHeight - token.top + 8, exit: TRAVEL.page.exit, inPlace: true, fade: false });
   }
   /** Brings it back from there. */
   function rise(element, distance = 96) {
@@ -431,12 +432,12 @@ export function createMotion(root, media = globalThis.matchMedia?.('(prefers-red
 
   let following = 0;
   /** Takes an element to `top` on screen while the cards around it are still opening and closing.
-      A finger on the page always wins. */
-  function follow(element, top) {
+      A finger on the page always wins. `scroller` is the sheet it lives in, if any. */
+  function follow(element, top, scroller = null) {
     const view = element?.ownerDocument?.defaultView;
     if (!view) return;
     const here = () => element.getBoundingClientRect().top;
-    const move = wanted => view.scrollBy({ top: here() - wanted, behavior: 'instant' });
+    const move = wanted => (scroller || view).scrollBy({ top: here() - wanted, behavior: 'instant' });
     const from = here(), start = view.performance.now(), curve = spring(.82), ms = 260;
     view.cancelAnimationFrame(following);
     if (still() || Math.abs(from - top) < 2) { move(top); return; }
@@ -451,7 +452,11 @@ export function createMotion(root, media = globalThis.matchMedia?.('(prefers-red
   }
 
   // ---- Bottom sheets -----------------------------------------------------------------
-  const isSheet = dialog => { const box = dialog.getBoundingClientRect(); return Math.abs(globalThis.innerHeight - box.bottom + shift(dialog).y) < 60; };
+  /** How far up the keyboard has pushed it: keyboard() writes it in `translate`. */
+  const lifted = dialog => -parseFloat((dialog.style.translate || '').split(' ')[1]) || 0;
+  const isSheet = dialog => { const box = dialog.getBoundingClientRect(); return Math.abs(globalThis.innerHeight - box.bottom + shift(dialog).y - lifted(dialog)) < 60; };
+  const settle = dialog => { dialog.style.translate = dialog.style.maxHeight = ''; dialog.removeAttribute('data-cramped'); };
+  let refit = () => {};
   function scrim(dialog) {
     const doc = dialog.ownerDocument;
     let veil = doc.querySelector('.motion-scrim');
@@ -463,17 +468,18 @@ export function createMotion(root, media = globalThis.matchMedia?.('(prefers-red
   function sheetIn(dialog) {
     if (!dialog) return;
     safely(() => {
-      const veil = scrim(dialog), falling = 'closing' in dialog.dataset, start = falling ? depthOf(dialog) : null, dim = Number(getComputedStyle(veil).opacity);
+      const veil = scrim(dialog), falling = 'closing' in dialog.dataset, start = falling ? depthOf(dialog) - lifted(dialog) : null, dim = Number(getComputedStyle(veil).opacity);
       cancel(dialog); cancel(veil);
       delete dialog.dataset.closing;
       dialog.inert = false;
       dialog.style.transform = '';
+      settle(dialog); refit(); // The last one may have closed with the keyboard open.
       veil.style.opacity = '1';
       if (reduced()) { play(dialog, [{ opacity: 0 }, { opacity: 1 }], { duration: 100, easing: EASE }); play(veil, [{ opacity: dim }, { opacity: 1 }], { duration: 100, easing: EASE }); return; }
       if (still()) return;
       const height = dialog.getBoundingClientRect().height;
       if (isSheet(dialog)) {
-        const from = start ?? height + 12, curve = spring(SPRINGS.sheet.zeta), ms = clamp(200 + from * .3, 240, SPRINGS.sheet.ms);
+        const from = start === null ? height + 12 : start + lifted(dialog), curve = spring(SPRINGS.sheet.zeta), ms = clamp(200 + from * .3, 240, SPRINGS.sheet.ms);
         play(dialog, track(ms, t => ({ transform: `translateY(${px(from * (1 - curve.at(t)))})` })), { duration: ms });
       } else arrive(dialog, { y: 28, scale: .97, ms: 240 });
       play(veil, [{ opacity: dim }, { opacity: 1 }], { duration: 220, easing: EASE });
@@ -482,13 +488,13 @@ export function createMotion(root, media = globalThis.matchMedia?.('(prefers-red
   /** Closes the dialog now (focus and logic do not wait) and lets the same glass fall out of the screen. */
   function sheetOut(dialog, { speed = 0 } = {}) {
     if (!dialog) return;
-    const drop = safely(() => still() || !dialog.open ? null : { from: depthOf(dialog), height: dialog.getBoundingClientRect().height, sheet: isSheet(dialog), veil: scrim(dialog) });
+    const drop = safely(() => still() || !dialog.open ? null : { from: depthOf(dialog), height: dialog.getBoundingClientRect().height, sheet: isSheet(dialog), lift: lifted(dialog), veil: scrim(dialog) });
     if (drop) dialog.dataset.closing = '';
     if (dialog.open) dialog.close();
     const veil = safely(() => dialog.ownerDocument.querySelector('.motion-scrim'));
-    if (!drop) { cancel(dialog); if (veil) { cancel(veil); veil.style.opacity = '0'; } dialog.style.transform = ''; return; }
+    if (!drop) { cancel(dialog); if (veil) { cancel(veil); veil.style.opacity = '0'; } dialog.style.transform = ''; settle(dialog); return; }
     safely(() => {
-      const dim = Number(getComputedStyle(veil).opacity), end = drop.sheet ? drop.height + 24 : drop.from + 40, left = Math.max(1, end - drop.from);
+      const dim = Number(getComputedStyle(veil).opacity), end = drop.sheet ? drop.height + drop.lift + 24 : drop.from + 40, left = Math.max(1, end - drop.from);
       const ms = Math.round(clamp(left / Math.max(speed, left / 190), 90, 190)), v0 = clamp(speed * ms / left, PUSH, 1.8);
       dialog.inert = true;
       dialog.style.transform = '';
@@ -496,10 +502,11 @@ export function createMotion(root, media = globalThis.matchMedia?.('(prefers-red
       play(dialog, track(ms, t => ({ transform: `translateY(${px(drop.from + left * push(t, v0))})`, ...(drop.sheet ? {} : { opacity: 1 - t }) })), { duration: ms, fill: 'forwards' }, () => {
         delete dialog.dataset.closing;
         dialog.inert = false;
+        settle(dialog);
       });
       play(veil, [{ opacity: dim }, { opacity: 0 }], { duration: ms + 30, easing: EASE });
     });
-    if (!running.has(dialog)) { delete dialog.dataset.closing; dialog.inert = false; }
+    if (!running.has(dialog)) { delete dialog.dataset.closing; dialog.inert = false; settle(dialog); }
   }
   /** Drag to dismiss from the grabber and the header. `dismiss` must end up calling sheetOut(dialog, { speed }). */
   function grab(dialog, dismiss) {
@@ -560,10 +567,11 @@ export function createMotion(root, media = globalThis.matchMedia?.('(prefers-red
       const lift = hidden > 80 && port.scale < 1.05 ? hidden : 0; // iOS 26 can leave 24 px behind; a pinch is not a keyboard
       for (const sheet of view.document.querySelectorAll(selector)) {
         sheet.style.translate = lift && isSheet(sheet) ? `0 ${-lift}px` : '';
-        sheet.style.maxHeight = lift ? `${Math.round(port.height - 22)}px` : '';
+        sheet.style.maxHeight = lift ? `calc(${Math.round(port.height - 22)}px - env(safe-area-inset-top, 0px))` : '';
         sheet.toggleAttribute('data-cramped', lift > 0 && port.height < 420); // the buttons stop floating over the field
       }
     });
+    refit = fit;
     port.addEventListener('resize', fit);
     port.addEventListener('scroll', fit);
     view.document.addEventListener('focusin', fit);
